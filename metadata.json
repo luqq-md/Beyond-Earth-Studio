@@ -1,0 +1,6 @@
+{
+  "name": "Beyond Earth — 3D Interactive Hero",
+  "description": "Full-viewport interactive 3D cursor-follow hero section with multi-layer depth parallax, procedural 3D character rig, and hot-swappable GLB, video, and layered image support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

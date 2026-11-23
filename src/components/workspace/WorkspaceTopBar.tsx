@@ -1,0 +1,592 @@
+import { memo, useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  ChevronDown,
+  Compass,
+  Download,
+  FilePlus2,
+  Home,
+  Keyboard,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  Moon,
+  MoreHorizontal,
+  PanelLeft,
+  PanelRight,
+  Search,
+  Sparkles,
+  Sun,
+  Timer,
+} from 'lucide-react';
+import type { CenterViewMode, Note, Subject } from '../../types/workspace';
+
+interface WorkspaceTopBarProps {
+  subjects: Subject[];
+  activeSubject: Subject | null;
+  activeNote: Note | null;
+  activeView: CenterViewMode;
+  activeViewLabel: string;
+  saveStatus: 'saved' | 'saving';
+  theme: 'light' | 'dark';
+  zenMode: boolean;
+  leftOpen: boolean;
+  rightOpen: boolean;
+  canGoBackInWorkspace: boolean;
+  canGoForward: boolean;
+  backTooltip: string;
+  forwardTooltip: string;
+  completedChecklistCount: number;
+  totalChecklistCount: number;
+  coachOpen: boolean;
+  onGoBack: () => void;
+  onGoForward: () => void;
+  onGoHome: () => void;
+  onCreateNote: () => void;
+  onSelectSubject: (subjectId: string) => void;
+  onToggleLeft: () => void;
+  onToggleRight: () => void;
+  onOpenCommandPalette: () => void;
+  onToggleCoach: () => void;
+  onOpenShortcuts: () => void;
+  onOpenTour: () => void;
+  onOpenFocus: () => void;
+  onOpenExport: () => void;
+  onToggleZen: () => void;
+  onToggleTheme: () => void;
+}
+
+export const WorkspaceTopBar = memo(function WorkspaceTopBar({
+  subjects,
+  activeSubject,
+  activeNote,
+  activeView,
+  activeViewLabel,
+  saveStatus,
+  theme,
+  zenMode,
+  leftOpen,
+  rightOpen,
+  canGoBackInWorkspace,
+  canGoForward,
+  backTooltip,
+  forwardTooltip,
+  completedChecklistCount,
+  totalChecklistCount,
+  coachOpen,
+  onGoBack,
+  onGoForward,
+  onGoHome,
+  onCreateNote,
+  onSelectSubject,
+  onToggleLeft,
+  onToggleRight,
+  onOpenCommandPalette,
+  onToggleCoach,
+  onOpenShortcuts,
+  onOpenTour,
+  onOpenFocus,
+  onOpenExport,
+  onToggleZen,
+  onToggleTheme,
+}: WorkspaceTopBarProps) {
+  const [subjectMenuOpen, setSubjectMenuOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const subjectMenuRef = useRef<HTMLDivElement | null>(null);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!subjectMenuOpen && !moreMenuOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (subjectMenuOpen && subjectMenuRef.current && !subjectMenuRef.current.contains(target)) {
+        setSubjectMenuOpen(false);
+      }
+      if (moreMenuOpen && moreMenuRef.current && !moreMenuRef.current.contains(target)) {
+        setMoreMenuOpen(false);
+      }
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSubjectMenuOpen(false);
+        setMoreMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onOutside);
+    window.addEventListener('keydown', onEsc);
+    return () => {
+      window.removeEventListener('mousedown', onOutside);
+      window.removeEventListener('keydown', onEsc);
+    };
+  }, [subjectMenuOpen, moreMenuOpen]);
+
+  return (
+    <header className="no-print h-12 shrink-0 px-2 sm:px-3.5 border-b border-[#DCE3EC] dark:border-[#1E2738] bg-white/95 dark:bg-[#0E141E]/95 backdrop-blur-md flex items-center justify-between gap-2 z-30">
+      {/* LEFT ZONE: Strictly bounded flex-1 min-w-0 so it NEVER collides with right controls */}
+      <div className="flex-1 min-w-0 flex items-center gap-1 sm:gap-1.5">
+        {!zenMode && (
+          <button
+            type="button"
+            onClick={onToggleLeft}
+            title="Toggle navigation sidebar"
+            aria-label="Toggle navigation sidebar"
+            className={`p-1.5 rounded-lg cursor-pointer transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+              leftOpen
+                ? 'text-slate-900 dark:text-white bg-slate-100 dark:bg-[#172030]'
+                : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#172030]'
+            }`}
+          >
+            <PanelLeft className="w-4 h-4" />
+          </button>
+        )}
+
+        {/* Official-App Style Top Back & Forward Cluster (compact Back on mobile, Back+Forward on sm+) */}
+        <div
+          className="inline-flex items-center rounded-lg border border-[#DCE3EC] dark:border-[#222C3E] bg-[#F8FAFC] dark:bg-[#131A26] p-0.5 shrink-0"
+          role="group"
+          aria-label="History navigation"
+        >
+          <button
+            type="button"
+            onClick={onGoBack}
+            title={`${backTooltip} (Alt + ←)`}
+            aria-label={backTooltip}
+            className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded-md text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-[#1D2738] hover:text-slate-950 dark:hover:text-white transition-all duration-150 cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] whitespace-nowrap"
+          >
+            <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden md:inline">
+              {canGoBackInWorkspace ? 'Back' : 'Home'}
+            </span>
+          </button>
+
+          <span
+            aria-hidden="true"
+            className="hidden sm:inline-block w-px h-3.5 bg-[#DCE3EC] dark:bg-[#243044] mx-0.5"
+          />
+
+          <button
+            type="button"
+            onClick={onGoForward}
+            disabled={!canGoForward}
+            title={canGoForward ? `${forwardTooltip} (Alt + →)` : 'No forward page'}
+            aria-label={canGoForward ? forwardTooltip : 'No forward page'}
+            className="hidden sm:inline-flex p-1 rounded-md text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-[#1D2738] hover:text-slate-950 dark:hover:text-white disabled:opacity-30 disabled:pointer-events-none transition-all duration-150 cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
+          >
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* Clickable Official-App Breadcrumb Trail (gracefully truncates on every viewport width) */}
+        <nav
+          aria-label="Workspace breadcrumb"
+          className="flex items-center gap-1 text-xs min-w-0 flex-1 ml-0.5"
+        >
+          <button
+            type="button"
+            onClick={onGoHome}
+            title="Return to Home Page"
+            aria-label="Return to Home Page"
+            className="hidden lg:inline-flex items-center gap-1 px-1.5 py-1 rounded-md text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#172030] transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
+          >
+            <Home className="w-3.5 h-3.5" />
+          </button>
+          <span className="hidden lg:inline text-slate-300 dark:text-slate-700 select-none shrink-0">
+            /
+          </span>
+
+          {/* Interactive Subject Switcher Dropdown (shrinkable so it NEVER spills into right toolbar) */}
+          <div className="relative min-w-0 max-w-full sm:max-w-[190px]" ref={subjectMenuRef}>
+            <button
+              type="button"
+              onClick={() => {
+                setSubjectMenuOpen((v) => !v);
+                setMoreMenuOpen(false);
+              }}
+              aria-expanded={subjectMenuOpen}
+              title="Switch active subject"
+              className="w-full inline-flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded-md font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-[#172030] transition-colors cursor-pointer min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
+            >
+              <span className="truncate">{activeSubject?.name || 'Study Studio'}</span>
+              <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" />
+            </button>
+
+            {subjectMenuOpen && (
+              <div className="absolute left-0 top-full mt-1.5 w-60 max-w-[calc(100vw-1.5rem)] max-h-[min(70dvh,320px)] overflow-y-auto overscroll-contain rounded-xl border border-[#DCE3EC] dark:border-[#243044] bg-white dark:bg-[#111827] shadow-2xl py-1.5 z-50">
+                <div className="px-3 py-1 text-[11px] font-medium text-slate-400">
+                  Switch Subject
+                </div>
+                {subjects.map((subj) => {
+                  const isCurrent = subj.id === activeSubject?.id;
+                  return (
+                    <button
+                      key={subj.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectSubject(subj.id);
+                        setSubjectMenuOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs text-left transition-colors cursor-pointer ${
+                        isCurrent
+                          ? 'bg-[#EEF6EA] dark:bg-[#152518] text-[#2E7D10] dark:text-[#80FF3B] font-semibold'
+                          : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#172030]'
+                      }`}
+                    >
+                      <span className="truncate">{subj.name}</span>
+                      {isCurrent && <Check className="w-3.5 h-3.5 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <span className="hidden md:inline text-slate-300 dark:text-slate-700 select-none shrink-0">
+            /
+          </span>
+
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            title="Click to jump to any note or tool (⌘K)"
+            className="hidden md:inline-block px-1.5 py-1 rounded-md text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#172030] transition-colors truncate cursor-pointer min-w-0 max-w-[220px] xl:max-w-[300px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
+          >
+            {activeView === 'editor' ? activeNote?.title || 'Notes' : activeViewLabel}
+          </button>
+        </nav>
+      </div>
+
+      {/* RIGHT ZONE: Clean progressive disclosure across Mobile -> Tablet/Landscape -> Desktop */}
+      <div className="flex items-center gap-1 shrink-0">
+        {/* Live Auto-Save Status (Wide monitors) */}
+        <span
+          title={
+            saveStatus === 'saving'
+              ? 'Auto-saving your latest changes...'
+              : 'All notes safely saved'
+          }
+          className="hidden 2xl:inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap"
+        >
+          {saveStatus === 'saving' ? (
+            <>
+              <Loader2 className="w-3 h-3 animate-spin text-[#3F9E14] dark:text-[#80FF3B]" />
+              <span>Saving...</span>
+            </>
+          ) : (
+            <>
+              <Check className="w-3 h-3 text-[#3F9E14] dark:text-[#80FF3B]" />
+              <span>Saved</span>
+            </>
+          )}
+        </span>
+
+        {/* Visible Quick Search Trigger (Desktop) */}
+        <button
+          type="button"
+          onClick={onOpenCommandPalette}
+          title="Search notes, formulas, and tools (⌘K)"
+          className="hidden xl:inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border border-[#DCE3EC] dark:border-[#222C3E] bg-[#F8FAFC] dark:bg-[#131A26] text-xs text-slate-500 dark:text-slate-400 hover:border-slate-400 dark:hover:border-slate-500 hover:text-slate-800 dark:hover:text-slate-200 transition-colors cursor-pointer mr-0.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
+        >
+          <Search className="w-3.5 h-3.5" />
+          <span>Search</span>
+          <kbd className="font-mono text-[10px] text-slate-400">⌘K</kbd>
+        </button>
+
+        {/* Prominent 1-Click + New Page Action (Always visible on every device) */}
+        <button
+          type="button"
+          onClick={onCreateNote}
+          title="Create a brand-new study page"
+          aria-label="Create a new study page"
+          className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-[#3F9E14] hover:bg-[#348710] dark:bg-[#80FF3B] dark:hover:bg-[#95ff5c] text-white dark:text-zinc-950 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
+        >
+          <FilePlus2 className="w-3.5 h-3.5 shrink-0" />
+          <span className="hidden sm:inline">New Page</span>
+        </button>
+
+        {/* Beginner "Next Steps" Study Checklist (md+ / landscape tablet & desktop) */}
+        <button
+          type="button"
+          onClick={onToggleCoach}
+          title="See your step-by-step study checklist"
+          className={`hidden md:inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+            coachOpen
+              ? 'bg-[#EEF6EA] dark:bg-[#142516] text-[#2E7D10] dark:text-[#80FF3B]'
+              : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#172030]'
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B]" />
+          <span className="hidden lg:inline">Next Steps</span>
+          <span className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+            {completedChecklistCount}/{totalChecklistCount}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenFocus}
+          title="Pomodoro timer & ambient sounds"
+          className="hidden lg:inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#172030] transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
+        >
+          <Timer className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B]" />
+          <span>Focus</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenExport}
+          title="Export notes, flashcards, or share link"
+          className="hidden lg:inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#172030] transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
+        >
+          <Download className="w-3.5 h-3.5" />
+          <span>Export</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenTour}
+          title="Open beginner welcome tour"
+          aria-label="Open beginner welcome tour"
+          className="hidden xl:inline-flex p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#172030] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
+        >
+          <Compass className="w-3.5 h-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenShortcuts}
+          title="Keyboard shortcuts (?)"
+          aria-label="Open keyboard shortcuts guide"
+          className="hidden xl:inline-flex p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#172030] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
+        >
+          <Keyboard className="w-3.5 h-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleZen}
+          title="Toggle Distraction-Free Zen Mode (⌘\)"
+          aria-label="Toggle Zen Mode"
+          className={`hidden xl:inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+            zenMode
+              ? 'bg-slate-900 dark:bg-[#80FF3B] text-white dark:text-zinc-950'
+              : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#172030]'
+          }`}
+        >
+          {zenMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+          <span>{zenMode ? 'Exit Zen' : 'Zen'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleTheme}
+          title="Switch Light / Dark theme"
+          aria-label="Switch Light or Dark theme"
+          className="hidden sm:inline-flex p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#172030] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
+        >
+          {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+        </button>
+
+        {/* Responsive "More Tools" Overflow Menu (Cleanly houses secondary tools below xl) */}
+        <div className="relative xl:hidden" ref={moreMenuRef}>
+          <button
+            type="button"
+            onClick={() => {
+              setMoreMenuOpen((v) => !v);
+              setSubjectMenuOpen(false);
+            }}
+            aria-expanded={moreMenuOpen}
+            aria-label="More workspace tools"
+            title="More tools (Search, Next Steps, Focus, Export, Theme, Zen)"
+            className={`p-1.5 rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+              moreMenuOpen
+                ? 'bg-slate-100 dark:bg-[#172030] text-slate-950 dark:text-white'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#172030]'
+            }`}
+          >
+            <MoreHorizontal className="w-4 h-4" />
+          </button>
+
+          {moreMenuOpen && (
+            <div className="absolute right-0 top-full mt-1.5 w-60 max-w-[calc(100vw-1rem)] max-h-[min(75dvh,380px)] overflow-y-auto overscroll-contain rounded-xl border border-[#DCE3EC] dark:border-[#243044] bg-white dark:bg-[#111827] shadow-2xl py-1.5 z-50 text-xs">
+              <div className="px-3.5 py-1.5 flex items-center justify-between border-b border-[#EEF2F6] dark:border-[#1E293B] text-[11px] text-slate-400">
+                <span>Workspace Tools</span>
+                <span className="inline-flex items-center gap-1">
+                  {saveStatus === 'saving' ? (
+                    <>
+                      <Loader2 className="w-3 h-3 animate-spin text-[#3F9E14] dark:text-[#80FF3B]" />
+                      <span>Saving</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="w-3 h-3 text-[#3F9E14] dark:text-[#80FF3B]" />
+                      <span>Saved</span>
+                    </>
+                  )}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  onOpenCommandPalette();
+                }}
+                className="w-full flex items-center justify-between gap-2 px-3.5 py-2 text-left text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#182233] cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <Search className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Search Notes &amp; Tools</span>
+                </span>
+                <kbd className="font-mono text-[10px] text-slate-400">⌘K</kbd>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  onGoHome();
+                }}
+                className="lg:hidden w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#182233] cursor-pointer"
+              >
+                <Home className="w-3.5 h-3.5 text-slate-400" />
+                <span>Home Page</span>
+              </button>
+
+              {canGoForward && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    onGoForward();
+                  }}
+                  className="sm:hidden w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#182233] cursor-pointer"
+                >
+                  <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+                  <span className="truncate">{forwardTooltip}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  onToggleCoach();
+                }}
+                className="md:hidden w-full flex items-center justify-between gap-2 px-3.5 py-2 text-left text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#182233] cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <Sparkles className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B]" />
+                  <span>Next Steps Roadmap</span>
+                </span>
+                <span className="font-mono-tabular text-[11px] text-slate-400">
+                  {completedChecklistCount}/{totalChecklistCount}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  onOpenFocus();
+                }}
+                className="lg:hidden w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#182233] cursor-pointer"
+              >
+                <Timer className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B]" />
+                <span>Focus Timer &amp; Sounds</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  onOpenExport();
+                }}
+                className="lg:hidden w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#182233] cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-slate-400" />
+                <span>Export &amp; Share Link</span>
+              </button>
+
+              <div className="my-1 border-t border-[#EEF2F6] dark:border-[#1E293B]" />
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  onToggleZen();
+                }}
+                className="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#182233] cursor-pointer"
+              >
+                {zenMode ? (
+                  <Minimize2 className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B]" />
+                ) : (
+                  <Maximize2 className="w-3.5 h-3.5 text-slate-400" />
+                )}
+                <span>{zenMode ? 'Exit Zen Mode' : 'Distraction-Free Zen Mode'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  onToggleTheme();
+                }}
+                className="sm:hidden w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#182233] cursor-pointer"
+              >
+                {theme === 'dark' ? (
+                  <Sun className="w-3.5 h-3.5 text-amber-400" />
+                ) : (
+                  <Moon className="w-3.5 h-3.5 text-slate-500" />
+                )}
+                <span>{theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  onOpenTour();
+                }}
+                className="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#182233] cursor-pointer"
+              >
+                <Compass className="w-3.5 h-3.5 text-slate-400" />
+                <span>Beginner Welcome Guide</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  onOpenShortcuts();
+                }}
+                className="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#182233] cursor-pointer"
+              >
+                <Keyboard className="w-3.5 h-3.5 text-slate-400" />
+                <span>Keyboard Shortcuts</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* AI Study Studio Panel Toggle (Always visible) */}
+        {!zenMode && (
+          <button
+            type="button"
+            onClick={onToggleRight}
+            title="Toggle AI Study Studio panel"
+            aria-label="Toggle AI Study Studio panel"
+            className={`p-1.5 rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+              rightOpen
+                ? 'text-[#3F9E14] dark:text-[#80FF3B] bg-[#EEF6EA] dark:bg-[#142516]'
+                : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#172030]'
+            }`}
+          >
+            <PanelRight className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+    </header>
+  );
+});

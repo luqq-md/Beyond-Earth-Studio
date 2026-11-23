@@ -1,0 +1,1572 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { NOTE_TEMPLATES, type NoteTemplate } from '../../data/noteTemplates';
+import { SUBJECT_STARTER_PACKS, SubjectStarterPack } from '../../data/starterPacks';
+import { useAuth } from '../../context/AuthContext';
+import { useNoteUndoRedo } from '../../hooks/useNoteUndoRedo';
+import { useWorkspaceHistory, type WorkspaceNavEntry } from '../../hooks/useWorkspaceHistory';
+import {
+  cloudWorkspaceApi,
+  computeWeakSpots,
+  decodeSharedBundle,
+  getSmartDuplicateTitle,
+  loadLocalWorkspace,
+  saveLocalWorkspace,
+  SharedStudyBundle,
+} from '../../services/workspaceStorage';
+import type {
+  CenterViewMode,
+  Flashcard,
+  Note,
+  NoteBlock,
+  QuizAttempt,
+  StudioTabId,
+  StudyLog,
+  Subject,
+  TrashedNoteEntry,
+  WorkspaceSnapshot,
+} from '../../types/workspace';
+import { ActionToast, type ToastItem } from './ActionToast';
+import { AIStudyStudio } from './AIStudyStudio';
+import { CaptureImportModal } from './CaptureImportModal';
+import { CheatSheetView } from './CheatSheetView';
+import { CommandPalette } from './CommandPalette';
+import { ExportShareModal, FocusSoundboardModal } from './FocusSoundboardModal';
+import {
+  GuidedOnboardingModal,
+  QuickStartActionStrip,
+  StarterPackModal,
+} from './GuidedOnboardingModal';
+import { LeftSidebar } from './LeftSidebar';
+import { ExamSimulatorView, FeynmanModeView, RubricCheckerView } from './MasteryToolsSuite';
+import { NextStepCoachBar, type StudyCoachStep } from './NextStepCoachBar';
+import {
+  FormulaVaultView,
+  ProgressAnalyticsView,
+  WeakSpotsPlannerView,
+} from './PlannerVaultAnalytics';
+import { ProblemSolverView } from './ProblemSolverView';
+import { KeyboardShortcutsModal, TrashBinModal } from './ProductionModals';
+import { ResearchFactCheckView } from './ResearchFactCheckView';
+import { SharedBundleModal } from './SharedBundleModal';
+import { SmartNoteEditor } from './SmartNoteEditor';
+import { WorkspaceTopBar } from './WorkspaceTopBar';
+
+interface WorkspaceShellProps {
+  onBackToHero: () => void;
+  initialView?: CenterViewMode;
+  initialStarterPackId?: SubjectStarterPack['id'] | null;
+  onConsumeLaunchOptions?: () => void;
+}
+
+const VIEW_LABELS: Record<CenterViewMode, string> = {
+  editor: 'My Notes',
+  'problem-solver': 'Problem Solver',
+  research: 'Research & Fact-Check',
+  'weak-spots': 'Study Planner',
+  'cheat-sheet': '1-Page Cheat Sheet',
+  feynman: 'Teach to Learn',
+  'exam-simulator': 'Mock Exam',
+  vault: 'Formula Vault',
+  'rubric-checker': 'Essay Grader',
+  analytics: 'My Progress',
+};
+
+const TRASH_STORAGE_KEY = 'be_study_trash_v1';
+
+function loadTrashedNotes(): TrashedNoteEntry[] {
+  try {
+    const raw = localStorage.getItem(TRASH_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as TrashedNoteEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function readInitialDesktop(): boolean {
+  if (typeof window === 'undefined') return true;
+  return window.matchMedia('(min-width: 1024px)').matches;
+}
+
+export function WorkspaceShell({
+  onBackToHero,
+  initialView,
+  initialStarterPackId,
+  onConsumeLaunchOptions,
+}: WorkspaceShellProps) {
+  const { user, getToken } = useAuth();
+  const [workspace, setWorkspace] = useState<WorkspaceSnapshot>(() => loadLocalWorkspace());
+  const [activeSubjectId, setActiveSubjectId] = useState<string>(
+    () => workspace.subjects[0]?.id || '',
+  );
+  const [activeNoteId, setActiveNoteId] = useState<string>(() => workspace.notes[0]?.id || '');
+  const [activeView, setActiveView] = useState<CenterViewMode>(initialView || 'editor');
+
+  // Responsive breakpoint + collapsible panes / mobile drawers
+  const [isDesktop, setIsDesktop] = useState<boolean>(readInitialDesktop);
+  const [leftOpen, setLeftOpen] = useState<boolean>(readInitialDesktop);
+  const [rightOpen, setRightOpen] = useState<boolean>(readInitialDesktop);
+  const [zenMode, setZenMode] = useState(false);
+
+  // Modals, Coach Roadmap & notifications
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [focusModalOpen, setFocusModalOpen] = useState(false);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [starterPacksOpen, setStarterPacksOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [trashOpen, setTrashOpen] = useState(false);
+  const [coachOpen, setCoachOpen] = useState(false);
+  const [requestedStudioTab, setRequestedStudioTab] = useState<{
+    tab: StudioTabId;
+    nonce: number;
+  } | null>(null);
+  const [trashedNotes, setTrashedNotes] = useState<TrashedNoteEntry[]>(() => loadTrashedNotes());
+  const [saveStatus, setSaveStatus] = useState<'saved' | 'saving'>('saved');
+
+  // StrictMode-safe per-note Undo / Redo hook
+  const { recordSnapshot, popUndo, popRedo, canUndo, canRedo } = useNoteUndoRedo();
+
+  // Always-fresh ref to workspace snapshot to prevent stale closures in async callbacks
+  const workspaceRef = useRef(workspace);
+  workspaceRef.current = workspace;
+
+  const [tourOpen, setTourOpen] = useState<boolean>(() => {
+    try {
+      return !localStorage.getItem('be_study_tour_done');
+    } catch {
+      return false;
+    }
+  });
+  const [showQuickStartBar, setShowQuickStartBar] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('be_quick_start_hidden') !== '1';
+    } catch {
+      return true;
+    }
+  });
+  const [shareModal, setShareModal] = useState<{
+    open: boolean;
+    bundle: SharedStudyBundle | null;
+  }>({ open: false, bundle: null });
+  const [captureModal, setCaptureModal] = useState<{
+    open: boolean;
+    tab: 'scan' | 'lecture' | 'markdown';
+  }>({ open: false, tab: 'scan' });
+  const [highlightedKeyword, setHighlightedKeyword] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastItem | null>(null);
+
+  // Per-note debounced auto-save timers so rapid note switching never drops an edit
+  const noteSaveTimersRef = useRef<Map<string, number>>(new Map());
+  const saveIndicatorTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(TRASH_STORAGE_KEY, JSON.stringify(trashedNotes));
+    } catch {
+      // ignore storage quota
+    }
+  }, [trashedNotes]);
+
+  useEffect(() => {
+    const timers = noteSaveTimersRef.current;
+    return () => {
+      timers.forEach((tid) => window.clearTimeout(tid));
+      timers.clear();
+      if (saveIndicatorTimerRef.current) {
+        window.clearTimeout(saveIndicatorTimerRef.current);
+      }
+    };
+  }, []);
+
+  const notify = useCallback(
+    (msg: string, action?: { label: string; onAction: () => void }) => {
+      setToast({
+        id: Date.now(),
+        message: msg,
+        actionLabel: action?.label,
+        onAction: action?.onAction,
+      });
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!toast) return;
+    const duration = toast.actionLabel ? 5500 : 3200;
+    const t = window.setTimeout(() => setToast(null), duration);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  // Official-app Back / Forward navigation history across views, notes, and subjects
+  const applyHistoryEntry = useCallback((entry: WorkspaceNavEntry) => {
+    setActiveView(entry.view);
+    if (entry.subjectId) setActiveSubjectId(entry.subjectId);
+    if (entry.noteId) setActiveNoteId(entry.noteId);
+  }, []);
+
+  const {
+    pushEntry,
+    goBack,
+    goForward,
+    canGoBackInWorkspace,
+    canGoForward,
+    previousEntry,
+    nextEntry,
+  } = useWorkspaceHistory({
+    initialEntry: {
+      view: initialView || 'editor',
+      subjectId: workspace.subjects[0]?.id || '',
+      noteId: workspace.notes[0]?.id || '',
+    },
+    onApplyEntry: applyHistoryEntry,
+    onBackAtRoot: onBackToHero,
+  });
+
+  const navigateWorkspace = useCallback(
+    (next: Partial<WorkspaceNavEntry>) => {
+      const targetView = next.view ?? activeView;
+      const targetSubjectId = next.subjectId ?? activeSubjectId;
+      const targetNoteId = next.noteId ?? activeNoteId;
+      setActiveView(targetView);
+      if (next.subjectId !== undefined) setActiveSubjectId(targetSubjectId);
+      if (next.noteId !== undefined) setActiveNoteId(targetNoteId);
+      pushEntry({
+        view: targetView,
+        subjectId: targetSubjectId,
+        noteId: targetNoteId,
+      });
+    },
+    [activeView, activeSubjectId, activeNoteId, pushEntry],
+  );
+
+  const handleSwitchView = useCallback(
+    (view: CenterViewMode) => {
+      navigateWorkspace({ view });
+    },
+    [navigateWorkspace],
+  );
+
+  const handleSelectNote = useCallback(
+    (noteId: string, switchToEditor = true) => {
+      const found = workspaceRef.current.notes.find((n) => n.id === noteId);
+      navigateWorkspace({
+        noteId,
+        subjectId: found?.subjectId ?? activeSubjectId,
+        view: switchToEditor ? 'editor' : activeView,
+      });
+    },
+    [activeSubjectId, activeView, navigateWorkspace],
+  );
+
+  // Fix: Selecting a subject immediately opens its first note so header & editor sync cleanly
+  const handleSelectSubject = useCallback(
+    (subjectId: string) => {
+      const firstNoteInSubject = workspaceRef.current.notes.find((n) => n.subjectId === subjectId);
+      navigateWorkspace({
+        subjectId,
+        noteId: firstNoteInSubject ? firstNoteInSubject.id : activeNoteId,
+      });
+    },
+    [activeNoteId, navigateWorkspace],
+  );
+
+  // Responsive viewport listener for automatic mobile drawer behavior
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = (e: MediaQueryListEvent) => {
+      setIsDesktop(e.matches);
+      if (!e.matches) {
+        setLeftOpen(false);
+        setRightOpen(false);
+      } else {
+        setLeftOpen(true);
+        setRightOpen(true);
+      }
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  // Detect incoming #share=... study-group links on load or hashchange
+  useEffect(() => {
+    const checkHashForShare = () => {
+      const hash = window.location.hash || '';
+      if (!hash.startsWith('#share=')) return;
+      const encoded = hash.slice(7);
+      const decoded = decodeSharedBundle(encoded);
+      if (decoded) {
+        setShareModal({ open: true, bundle: decoded });
+      } else {
+        notify('Shared study-group link was incomplete or invalid.');
+      }
+    };
+    checkHashForShare();
+    window.addEventListener('hashchange', checkHashForShare);
+    return () => window.removeEventListener('hashchange', checkHashForShare);
+  }, [notify]);
+
+  // Persist local snapshot automatically
+  useEffect(() => {
+    saveLocalWorkspace(workspace);
+  }, [workspace]);
+
+  // Sync Tailwind dark mode class
+  useEffect(() => {
+    const isDark = workspace.profile.theme === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    return () => {
+      document.documentElement.classList.remove('dark');
+    };
+  }, [workspace.profile.theme]);
+
+  // Sync with Cloud SQL when user signs in via Google
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    (async () => {
+      const token = await getToken();
+      if (!token || cancelled) return;
+      try {
+        const remote = await cloudWorkspaceApi.load(token);
+        if (!cancelled && remote.subjects?.length) {
+          setWorkspace(remote);
+          setActiveSubjectId((prev) =>
+            remote.subjects.some((s) => s.id === prev) ? prev : remote.subjects[0].id,
+          );
+          setActiveNoteId((prev) =>
+            remote.notes.some((n) => n.id === prev) ? prev : remote.notes[0]?.id || '',
+          );
+          notify('Synced workspace with your Google account.');
+        }
+      } catch (err) {
+        console.warn('Workspace sync fallback to local cache:', err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user, getToken, notify]);
+
+  // Global keyboard shortcuts: Cmd/Ctrl+K (Search), Cmd/Ctrl+\ (Zen), ? or Cmd/Ctrl+/ (Shortcuts)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      } else if ((e.metaKey || e.ctrlKey) && e.key === '\\') {
+        e.preventDefault();
+        setZenMode((v) => !v);
+      } else if ((e.metaKey || e.ctrlKey) && e.key === '/') {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+      } else if (!isTyping && e.key === '?') {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const activeNote = useMemo(
+    () => workspace.notes.find((n) => n.id === activeNoteId) || workspace.notes[0] || null,
+    [workspace.notes, activeNoteId],
+  );
+
+  const activeSubject = useMemo(
+    () =>
+      workspace.subjects.find((s) => s.id === (activeNote?.subjectId || activeSubjectId)) ||
+      workspace.subjects[0] ||
+      null,
+    [workspace.subjects, activeNote?.subjectId, activeSubjectId],
+  );
+
+  const allWeakSpots = useMemo(
+    () => computeWeakSpots(null, workspace.flashcards, workspace.quizAttempts),
+    [workspace.flashcards, workspace.quizAttempts],
+  );
+
+  // ---------------- MUTATION HANDLERS ----------------
+  const syncCloud = useCallback(
+    async (action: (token: string) => Promise<void>) => {
+      if (!user) return;
+      const token = await getToken();
+      if (!token) return;
+      try {
+        await action(token);
+      } catch (err) {
+        console.warn('Background cloud sync deferred:', err);
+      }
+    },
+    [user, getToken],
+  );
+
+  const scheduleNoteAutoSave = useCallback(
+    (noteToSave: Note) => {
+      setSaveStatus('saving');
+      const existing = noteSaveTimersRef.current.get(noteToSave.id);
+      if (existing) window.clearTimeout(existing);
+
+      const tid = window.setTimeout(() => {
+        noteSaveTimersRef.current.delete(noteToSave.id);
+        void syncCloud((t) => cloudWorkspaceApi.saveNote(t, noteToSave)).finally(() => {
+          if (noteSaveTimersRef.current.size === 0) {
+            setSaveStatus('saved');
+          }
+        });
+      }, 650);
+      noteSaveTimersRef.current.set(noteToSave.id, tid);
+
+      if (saveIndicatorTimerRef.current) window.clearTimeout(saveIndicatorTimerRef.current);
+      if (!user) {
+        saveIndicatorTimerRef.current = window.setTimeout(() => {
+          setSaveStatus('saved');
+        }, 700);
+      }
+    },
+    [syncCloud, user],
+  );
+
+  const handleUpdateNote = useCallback(
+    (updated: Note, options?: { skipHistory?: boolean }) => {
+      const previousNote = workspaceRef.current.notes.find((n) => n.id === updated.id);
+      if (previousNote && !options?.skipHistory) {
+        recordSnapshot(previousNote, updated);
+      }
+      setWorkspace((prev) => ({
+        ...prev,
+        notes: prev.notes.map((n) => (n.id === updated.id ? updated : n)),
+      }));
+      scheduleNoteAutoSave(updated);
+    },
+    [recordSnapshot, scheduleNoteAutoSave],
+  );
+
+  const canUndoActiveNote = canUndo(activeNote?.id);
+  const canRedoActiveNote = canRedo(activeNote?.id);
+
+  const handleUndoNote = useCallback(() => {
+    const previous = popUndo(activeNote);
+    if (!previous) return;
+    handleUpdateNote(previous, { skipHistory: true });
+    notify('Undid last change.');
+  }, [activeNote, popUndo, handleUpdateNote, notify]);
+
+  const handleRedoNote = useCallback(() => {
+    const next = popRedo(activeNote);
+    if (!next) return;
+    handleUpdateNote(next, { skipHistory: true });
+    notify('Redid change.');
+  }, [activeNote, popRedo, handleUpdateNote, notify]);
+
+  // Global Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z for note undo/redo when not inside native input typing
+  useEffect(() => {
+    const onUndoRedoKey = (e: KeyboardEvent) => {
+      if (activeView !== 'editor') return;
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z') return;
+      const target = e.target as HTMLElement | null;
+      const isNativeField =
+        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
+      if (isNativeField) return;
+      e.preventDefault();
+      if (e.shiftKey) {
+        handleRedoNote();
+      } else {
+        handleUndoNote();
+      }
+    };
+    window.addEventListener('keydown', onUndoRedoKey);
+    return () => window.removeEventListener('keydown', onUndoRedoKey);
+  }, [activeView, handleUndoNote, handleRedoNote]);
+
+  const handleCreateNote = useCallback(
+    (subjectIdOverride?: string) => {
+      const sid = subjectIdOverride || activeSubjectId || workspace.subjects[0]?.id || 'subj-dsa';
+      const newNote: Note = {
+        id: `note-${Date.now()}`,
+        subjectId: sid,
+        folder: 'General Notes',
+        title: 'Untitled Study Note',
+        tags: ['draft'],
+        isFavorite: false,
+        blocks: [
+          { id: `b-${Date.now()}-1`, type: 'heading', content: 'Core Concept' },
+          {
+            id: `b-${Date.now()}-2`,
+            type: 'paragraph',
+            content:
+              'Start typing your study notes here. Highlight any phrase for AI explanations, type "/" for slash commands, or drag blocks to reorder.',
+          },
+        ],
+        splitSource: null,
+        updatedAt: new Date().toISOString(),
+      };
+      setWorkspace((prev) => ({ ...prev, notes: [newNote, ...prev.notes] }));
+      navigateWorkspace({ subjectId: sid, noteId: newNote.id, view: 'editor' });
+      void syncCloud((t) => cloudWorkspaceApi.saveNote(t, newNote));
+      notify('Created a new note.');
+    },
+    [activeSubjectId, workspace.subjects, navigateWorkspace, syncCloud, notify],
+  );
+
+  const handleCreateNoteFromTemplate = useCallback(
+    (templateId: NoteTemplate['id'], subjectIdOverride?: string) => {
+      const tpl = NOTE_TEMPLATES.find((t) => t.id === templateId) || NOTE_TEMPLATES[0];
+      const sid =
+        subjectIdOverride || activeSubjectId || workspaceRef.current.subjects[0]?.id || 'subj-dsa';
+      const newNote: Note = {
+        id: `note-${Date.now()}`,
+        subjectId: sid,
+        folder: tpl.folder,
+        title: tpl.defaultTitle,
+        tags: [...tpl.tags],
+        isFavorite: false,
+        blocks: tpl.buildBlocks(),
+        splitSource: null,
+        updatedAt: new Date().toISOString(),
+      };
+      setWorkspace((prev) => ({ ...prev, notes: [newNote, ...prev.notes] }));
+      navigateWorkspace({ subjectId: sid, noteId: newNote.id, view: 'editor' });
+      void syncCloud((t) => cloudWorkspaceApi.saveNote(t, newNote));
+      notify(`Created "${tpl.name}" page.`);
+    },
+    [activeSubjectId, navigateWorkspace, syncCloud, notify],
+  );
+
+  const handleDuplicateNote = useCallback(
+    (noteId: string) => {
+      const source = workspaceRef.current.notes.find((n) => n.id === noteId);
+      if (!source) return;
+      const ts = Date.now();
+      const smartTitle = getSmartDuplicateTitle(source.title, workspaceRef.current.notes);
+      const copyNote: Note = {
+        ...source,
+        id: `note-copy-${ts}`,
+        title: smartTitle,
+        blocks: source.blocks.map((b, idx) => ({
+          ...b,
+          id: `blk-copy-${ts}-${idx}`,
+          rows: b.rows ? b.rows.map((r) => [...r]) : undefined,
+        })),
+        updatedAt: new Date().toISOString(),
+      };
+      setWorkspace((prev) => ({ ...prev, notes: [copyNote, ...prev.notes] }));
+      navigateWorkspace({
+        subjectId: copyNote.subjectId,
+        noteId: copyNote.id,
+        view: 'editor',
+      });
+      void syncCloud((t) => cloudWorkspaceApi.saveNote(t, copyNote));
+      notify(`Duplicated as "${smartTitle}".`);
+    },
+    [navigateWorkspace, syncCloud, notify],
+  );
+
+  const handleMoveNoteToSubject = useCallback(
+    (noteId: string, targetSubjectId: string) => {
+      const targetNote = workspaceRef.current.notes.find((n) => n.id === noteId);
+      const targetSubject = workspaceRef.current.subjects.find((s) => s.id === targetSubjectId);
+      if (!targetNote || !targetSubject || targetNote.subjectId === targetSubjectId) return;
+      const movedNote: Note = {
+        ...targetNote,
+        subjectId: targetSubjectId,
+        updatedAt: new Date().toISOString(),
+      };
+      const updatedCards = workspaceRef.current.flashcards
+        .filter((c) => c.noteId === noteId)
+        .map((c) => ({ ...c, subjectId: targetSubjectId }));
+
+      setWorkspace((prev) => ({
+        ...prev,
+        notes: prev.notes.map((n) => (n.id === noteId ? movedNote : n)),
+        flashcards: prev.flashcards.map((c) =>
+          c.noteId === noteId ? { ...c, subjectId: targetSubjectId } : c,
+        ),
+      }));
+      navigateWorkspace({
+        subjectId: targetSubjectId,
+        noteId: movedNote.id,
+        view: 'editor',
+      });
+      void syncCloud(async (t) => {
+        await cloudWorkspaceApi.saveNote(t, movedNote);
+        if (updatedCards.length > 0) {
+          await cloudWorkspaceApi.saveFlashcards(t, updatedCards);
+        }
+      });
+      notify(`Moved "${movedNote.title}" to ${targetSubject.name}.`);
+    },
+    [navigateWorkspace, syncCloud, notify],
+  );
+
+  const handleRenameNote = useCallback(
+    (noteId: string, newTitle: string) => {
+      const target = workspace.notes.find((n) => n.id === noteId);
+      if (!target) return;
+      const updated = { ...target, title: newTitle, updatedAt: new Date().toISOString() };
+      setWorkspace((prev) => ({
+        ...prev,
+        notes: prev.notes.map((n) => (n.id === noteId ? updated : n)),
+      }));
+      void syncCloud((t) => cloudWorkspaceApi.saveNote(t, updated));
+      notify(`Renamed note to "${newTitle}".`);
+    },
+    [workspace.notes, syncCloud, notify],
+  );
+
+  const handleRestoreNote = useCallback(
+    (noteId: string, directEntry?: TrashedNoteEntry) => {
+      const entry = directEntry || trashedNotes.find((e) => e.note.id === noteId);
+      if (!entry) return;
+      const subjects = workspaceRef.current.subjects;
+      const targetSubjectExists = subjects.some((s) => s.id === entry.note.subjectId);
+      const restoredSubjectId = targetSubjectExists
+        ? entry.note.subjectId
+        : subjects[0]?.id || entry.note.subjectId;
+      const restoredNote: Note = {
+        ...entry.note,
+        subjectId: restoredSubjectId,
+        updatedAt: new Date().toISOString(),
+      };
+      const restoredCards: Flashcard[] = entry.flashcards.map((c) => ({
+        ...c,
+        subjectId: restoredSubjectId,
+      }));
+      setWorkspace((prev) => ({
+        ...prev,
+        notes: [restoredNote, ...prev.notes.filter((n) => n.id !== restoredNote.id)],
+        flashcards: [
+          ...restoredCards,
+          ...prev.flashcards.filter((c) => !restoredCards.some((rc) => rc.id === c.id)),
+        ],
+      }));
+      setTrashedNotes((prev) => prev.filter((e) => e.note.id !== noteId));
+      navigateWorkspace({
+        subjectId: restoredSubjectId,
+        noteId: restoredNote.id,
+        view: 'editor',
+      });
+      void syncCloud(async (t) => {
+        await cloudWorkspaceApi.saveNote(t, restoredNote);
+        if (restoredCards.length > 0) {
+          await cloudWorkspaceApi.saveFlashcards(t, restoredCards);
+        }
+      });
+      notify(`Restored "${restoredNote.title}" from Trash.`);
+    },
+    [trashedNotes, navigateWorkspace, syncCloud, notify],
+  );
+
+  const handleDeleteNote = useCallback(
+    (noteId: string) => {
+      const target = workspaceRef.current.notes.find((n) => n.id === noteId);
+      const linkedCards = workspaceRef.current.flashcards.filter((c) => c.noteId === noteId);
+      let trashedEntry: TrashedNoteEntry | undefined;
+      if (target) {
+        trashedEntry = {
+          note: target,
+          flashcards: linkedCards,
+          deletedAt: new Date().toISOString(),
+        };
+        setTrashedNotes((prev) => [trashedEntry!, ...prev.filter((e) => e.note.id !== noteId)]);
+      }
+      const remaining = workspaceRef.current.notes.filter((n) => n.id !== noteId);
+      setWorkspace((prev) => ({
+        ...prev,
+        notes: prev.notes.filter((n) => n.id !== noteId),
+        flashcards: prev.flashcards.filter((c) => c.noteId !== noteId),
+      }));
+      if (activeNoteId === noteId) {
+        setActiveNoteId(remaining[0]?.id || '');
+      }
+      void syncCloud((t) => cloudWorkspaceApi.deleteNote(t, noteId));
+      notify(
+        `Moved "${target?.title || 'Note'}" to Trash.`,
+        trashedEntry
+          ? {
+              label: 'Undo',
+              onAction: () => handleRestoreNote(noteId, trashedEntry),
+            }
+          : undefined,
+      );
+    },
+    [activeNoteId, syncCloud, notify, handleRestoreNote],
+  );
+
+  const handlePermanentDeleteNote = useCallback(
+    (noteId: string) => {
+      setTrashedNotes((prev) => prev.filter((e) => e.note.id !== noteId));
+      notify('Permanently deleted note from Trash.');
+    },
+    [notify],
+  );
+
+  const handleEmptyTrash = useCallback(() => {
+    setTrashedNotes([]);
+    notify('Emptied Trash Bin.');
+  }, [notify]);
+
+  const handleCreateNoteFromCapture = useCallback(
+    (newNote: Note) => {
+      setWorkspace((prev) => ({ ...prev, notes: [newNote, ...prev.notes] }));
+      navigateWorkspace({
+        subjectId: newNote.subjectId,
+        noteId: newNote.id,
+        view: 'editor',
+      });
+      void syncCloud((t) => cloudWorkspaceApi.saveNote(t, newNote));
+      notify(`Saved "${newNote.title}" to your workspace.`);
+    },
+    [navigateWorkspace, syncCloud, notify],
+  );
+
+  const handleCreateSubject = useCallback(
+    (name: string, examDate: string, examTitle: string) => {
+      const palette = ['#2563EB', '#E11D48', '#7C3AED', '#0D9488', '#D97706'];
+      const newSubject: Subject = {
+        id: `subj-${Date.now()}`,
+        name,
+        color: palette[workspace.subjects.length % palette.length],
+        icon: 'book',
+        examDate,
+        examTitle,
+        syllabus: name,
+      };
+      setWorkspace((prev) => ({ ...prev, subjects: [...prev.subjects, newSubject] }));
+      setActiveSubjectId(newSubject.id);
+      void syncCloud((t) => cloudWorkspaceApi.saveSubject(t, newSubject));
+      notify(`Added subject "${name}".`);
+    },
+    [workspace.subjects.length, syncCloud, notify],
+  );
+
+  const handleUpdateSubject = useCallback(
+    (updated: Subject) => {
+      setWorkspace((prev) => ({
+        ...prev,
+        subjects: prev.subjects.map((s) => (s.id === updated.id ? updated : s)),
+      }));
+      void syncCloud((t) => cloudWorkspaceApi.saveSubject(t, updated));
+    },
+    [syncCloud],
+  );
+
+  const handleRenameSubject = useCallback(
+    (subjectId: string, newName: string) => {
+      const target = workspace.subjects.find((s) => s.id === subjectId);
+      if (!target) return;
+      const updated = { ...target, name: newName };
+      handleUpdateSubject(updated);
+      notify(`Renamed subject to "${newName}".`);
+    },
+    [workspace.subjects, handleUpdateSubject, notify],
+  );
+
+  const handleDeleteSubject = useCallback(
+    (subjectId: string) => {
+      if (workspace.subjects.length <= 1) return;
+      const nextSubjects = workspace.subjects.filter((s) => s.id !== subjectId);
+      const nextNotes = workspace.notes.filter((n) => n.subjectId !== subjectId);
+      setWorkspace((prev) => ({
+        ...prev,
+        subjects: prev.subjects.filter((s) => s.id !== subjectId),
+        notes: prev.notes.filter((n) => n.subjectId !== subjectId),
+        flashcards: prev.flashcards.filter((c) => c.subjectId !== subjectId),
+        quizAttempts: prev.quizAttempts.filter((q) => q.subjectId !== subjectId),
+      }));
+      if (activeSubjectId === subjectId) {
+        setActiveSubjectId(nextSubjects[0]?.id || '');
+      }
+      if (!nextNotes.some((n) => n.id === activeNoteId)) {
+        setActiveNoteId(nextNotes[0]?.id || '');
+      }
+      void syncCloud((t) => cloudWorkspaceApi.deleteSubject(t, subjectId));
+      notify('Deleted subject and its notes.');
+    },
+    [workspace.subjects, workspace.notes, activeSubjectId, activeNoteId, syncCloud, notify],
+  );
+
+  const handleImportSharedBundle = useCallback(
+    (bundle: SharedStudyBundle, targetSubjectId: string) => {
+      const newNoteId = `note-shared-${Date.now()}`;
+      const importedNote: Note = {
+        ...bundle.note,
+        id: newNoteId,
+        subjectId: targetSubjectId,
+        folder: bundle.note.folder || 'Shared Imports',
+        updatedAt: new Date().toISOString(),
+      };
+      const today = new Date().toISOString().slice(0, 10);
+      const importedCards: Flashcard[] = (bundle.flashcards || []).map((c, idx) => ({
+        ...c,
+        id: `fc-shared-${Date.now()}-${idx}`,
+        subjectId: targetSubjectId,
+        noteId: newNoteId,
+        nextReviewAt: today,
+      }));
+
+      setWorkspace((prev) => ({
+        ...prev,
+        notes: [importedNote, ...prev.notes],
+        flashcards: [...importedCards, ...prev.flashcards],
+      }));
+      navigateWorkspace({
+        subjectId: targetSubjectId,
+        noteId: newNoteId,
+        view: 'editor',
+      });
+
+      // Clear #share=... hash cleanly
+      if (window.location.hash.startsWith('#share=')) {
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+
+      void syncCloud(async (t) => {
+        await cloudWorkspaceApi.saveNote(t, importedNote);
+        if (importedCards.length > 0) {
+          await cloudWorkspaceApi.saveFlashcards(t, importedCards);
+        }
+      });
+
+      notify(
+        `Imported "${importedNote.title}"${
+          importedCards.length > 0 ? ` + ${importedCards.length} flashcards` : ''
+        }.`,
+      );
+    },
+    [navigateWorkspace, syncCloud, notify],
+  );
+
+  const handleInsertBlockToActiveNote = useCallback(
+    (block: NoteBlock) => {
+      if (!activeNote) return;
+      handleUpdateNote({
+        ...activeNote,
+        updatedAt: new Date().toISOString(),
+        blocks: [...activeNote.blocks, block],
+      });
+    },
+    [activeNote, handleUpdateNote],
+  );
+
+  const handleInsertBlocksToActiveNote = useCallback(
+    (blocks: NoteBlock[]) => {
+      if (!activeNote || blocks.length === 0) return;
+      handleUpdateNote({
+        ...activeNote,
+        updatedAt: new Date().toISOString(),
+        blocks: [...activeNote.blocks, ...blocks],
+      });
+    },
+    [activeNote, handleUpdateNote],
+  );
+
+  const handleAddFlashcards = useCallback(
+    (cards: Flashcard[]) => {
+      setWorkspace((prev) => ({ ...prev, flashcards: [...cards, ...prev.flashcards] }));
+      void syncCloud((t) => cloudWorkspaceApi.saveFlashcards(t, cards));
+    },
+    [syncCloud],
+  );
+
+  const handleUpdateFlashcard = useCallback(
+    (updated: Flashcard) => {
+      const nextXp = workspaceRef.current.profile.xp + 5;
+      setWorkspace((prev) => ({
+        ...prev,
+        flashcards: prev.flashcards.map((c) => (c.id === updated.id ? updated : c)),
+        profile: { ...prev.profile, xp: prev.profile.xp + 5 },
+      }));
+      void syncCloud(async (t) => {
+        await cloudWorkspaceApi.saveFlashcards(t, [updated]);
+        await cloudWorkspaceApi.updateProfile(t, { xp: nextXp });
+      });
+    },
+    [syncCloud],
+  );
+
+  const handleAwardXp = useCallback(
+    (xpDelta: number, activityType: StudyLog['activityType'], subjectId: string, minutes = 15) => {
+      const log: StudyLog = {
+        id: `log-${Date.now()}`,
+        subjectId,
+        date: new Date().toISOString().slice(0, 10),
+        minutes,
+        xpEarned: xpDelta,
+        activityType,
+      };
+      const nextXp = workspaceRef.current.profile.xp + xpDelta;
+      setWorkspace((prev) => ({
+        ...prev,
+        profile: { ...prev.profile, xp: prev.profile.xp + xpDelta },
+        studyLogs: [log, ...prev.studyLogs],
+      }));
+      void syncCloud(async (t) => {
+        await cloudWorkspaceApi.recordStudyLog(t, log);
+        await cloudWorkspaceApi.updateProfile(t, { xp: nextXp });
+      });
+    },
+    [syncCloud],
+  );
+
+  const handleRecordQuizAttempt = useCallback(
+    (attempt: QuizAttempt, xpBonus: number) => {
+      setWorkspace((prev) => ({
+        ...prev,
+        quizAttempts: [attempt, ...prev.quizAttempts],
+      }));
+      void syncCloud((t) => cloudWorkspaceApi.recordQuizAttempt(t, attempt));
+      handleAwardXp(xpBonus, 'quiz', attempt.subjectId, 12);
+    },
+    [syncCloud, handleAwardXp],
+  );
+
+  const handleToggleTheme = useCallback(() => {
+    const nextTheme = workspace.profile.theme === 'dark' ? 'light' : 'dark';
+    setWorkspace((prev) => ({
+      ...prev,
+      profile: { ...prev.profile, theme: nextTheme },
+    }));
+    void syncCloud((t) => cloudWorkspaceApi.updateProfile(t, { theme: nextTheme }));
+  }, [workspace.profile.theme, syncCloud]);
+
+  const handleHighlightConcept = useCallback(
+    (keyword: string) => {
+      setActiveView('editor');
+      setHighlightedKeyword(keyword);
+      if (!isDesktop) setRightOpen(false);
+      window.setTimeout(() => setHighlightedKeyword(null), 5000);
+    },
+    [isDesktop],
+  );
+
+  const handleImportStarterPack = useCallback(
+    (packId: SubjectStarterPack['id']) => {
+      const pack = SUBJECT_STARTER_PACKS.find((p) => p.id === packId);
+      if (!pack) return;
+      const built = pack.build();
+      setWorkspace((prev) => ({
+        ...prev,
+        subjects: [built.subject, ...prev.subjects],
+        notes: [...built.notes, ...prev.notes],
+        flashcards: [...built.flashcards, ...prev.flashcards],
+      }));
+      setActiveSubjectId(built.subject.id);
+      if (built.notes[0]) setActiveNoteId(built.notes[0].id);
+      setActiveView('editor');
+      void syncCloud(async (token) => {
+        await cloudWorkspaceApi.saveSubject(token, built.subject);
+        for (const n of built.notes) {
+          await cloudWorkspaceApi.saveNote(token, n);
+        }
+        if (built.flashcards.length) {
+          await cloudWorkspaceApi.saveFlashcards(token, built.flashcards);
+        }
+      });
+      notify(`Loaded "${pack.title}" starter pack with notes and flashcards!`);
+    },
+    [syncCloud, notify],
+  );
+
+  const handleSaveGeneratedNote = useCallback(
+    (title: string, blocks: NoteBlock[]) => {
+      const sid = activeSubject?.id || workspaceRef.current.subjects[0]?.id || 'subj-dsa';
+      const created: Note = {
+        id: `note-gen-${Date.now()}`,
+        subjectId: sid,
+        folder: 'Saved Study Guides',
+        title,
+        tags: ['ai-guide'],
+        isFavorite: false,
+        blocks,
+        splitSource: null,
+        updatedAt: new Date().toISOString(),
+      };
+      setWorkspace((prev) => ({
+        ...prev,
+        notes: [created, ...prev.notes],
+      }));
+      setActiveNoteId(created.id);
+      void syncCloud((t) => cloudWorkspaceApi.saveNote(t, created));
+      notify(`Saved "${title}" to your notes.`, {
+        label: 'Open Note',
+        onAction: () =>
+          navigateWorkspace({
+            view: 'editor',
+            subjectId: sid,
+            noteId: created.id,
+          }),
+      });
+    },
+    [activeSubject?.id, syncCloud, notify, navigateWorkspace],
+  );
+
+  // Apply launch options from Landing Page (e.g., clicking a Starter Pack or specific tool)
+  const consumedStarterRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (initialView) {
+      setActiveView(initialView);
+    }
+    if (initialStarterPackId && consumedStarterRef.current !== initialStarterPackId) {
+      consumedStarterRef.current = initialStarterPackId;
+      handleImportStarterPack(initialStarterPackId);
+    }
+    if (initialView || initialStarterPackId) {
+      onConsumeLaunchOptions?.();
+    }
+  }, [initialView, initialStarterPackId, handleImportStarterPack, onConsumeLaunchOptions]);
+
+  const handleCloseTour = useCallback(() => {
+    setTourOpen(false);
+    try {
+      localStorage.setItem('be_study_tour_done', '1');
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const subjectFlashcards = useMemo(
+    () => workspace.flashcards.filter((c) => c.subjectId === activeSubject?.id),
+    [workspace.flashcards, activeSubject?.id],
+  );
+
+  const openStudioToTab = useCallback(
+    (studioTab: StudioTabId) => {
+      if (zenMode) setZenMode(false);
+      setRightOpen(true);
+      if (!isDesktop) setLeftOpen(false);
+      setRequestedStudioTab({ tab: studioTab, nonce: Date.now() });
+    },
+    [isDesktop, zenMode],
+  );
+
+  // Beginner-friendly live Study Roadmap checklist derived from real workspace state
+  const studyCoachSteps: StudyCoachStep[] = useMemo(() => {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const dueCardsCount = workspace.flashcards.filter((c) => c.nextReviewAt <= todayStr).length;
+    const hasNotes = workspace.notes.length > 0;
+    const hasReviewedFlashcards = workspace.flashcards.some((c) => c.repetitions > 0);
+    const hasQuizOrExam = workspace.quizAttempts.length > 0;
+    const hasStudyActivityToday = workspace.studyLogs.some((l) => l.date === todayStr);
+
+    return [
+      {
+        id: 'step-notes',
+        title: 'Write or import notes',
+        description: hasNotes
+          ? `${workspace.notes.length} note${workspace.notes.length === 1 ? '' : 's'} ready to edit or drag-drop files.`
+          : 'Create your first note or drop a .md / .pdf / photo.',
+        actionLabel: 'Open My Notes',
+        done: hasNotes,
+        onAction: () => handleSwitchView('editor'),
+      },
+      {
+        id: 'step-ai',
+        title: 'Ask AI or fact-check',
+        description: 'Chat with your notes on the right or verify facts with Live Google Search.',
+        actionLabel: 'Open AI Buddy',
+        done: hasStudyActivityToday,
+        onAction: () => openStudioToTab('chat'),
+      },
+      {
+        id: 'step-cards',
+        title: 'Review flashcards',
+        description:
+          dueCardsCount > 0
+            ? `${dueCardsCount} card${dueCardsCount === 1 ? '' : 's'} due for quick active recall.`
+            : 'All caught up! Generate more cards from any note.',
+        actionLabel: 'Study Cards',
+        done: hasReviewedFlashcards,
+        onAction: () => openStudioToTab('flashcards'),
+      },
+      {
+        id: 'step-quiz',
+        title: 'Test yourself',
+        description: hasQuizOrExam
+          ? `${workspace.quizAttempts.length} quiz attempt${workspace.quizAttempts.length === 1 ? '' : 's'} logged.`
+          : 'Run a 5-question quiz or timed mock exam to find weak spots.',
+        actionLabel: 'Start Quick Quiz',
+        done: hasQuizOrExam,
+        onAction: () => openStudioToTab('quiz'),
+      },
+    ];
+  }, [
+    workspace.notes.length,
+    workspace.flashcards,
+    workspace.quizAttempts.length,
+    workspace.studyLogs,
+    handleSwitchView,
+    openStudioToTab,
+  ]);
+
+  const completedChecklistCount = useMemo(
+    () => studyCoachSteps.filter((s) => s.done).length,
+    [studyCoachSteps],
+  );
+
+  // Human-readable Back / Forward tooltips for official-app clarity
+  const describeHistoryTarget = useCallback(
+    (entry: WorkspaceNavEntry | null, fallback: string) => {
+      if (!entry) return fallback;
+      if (entry.view === 'editor') {
+        const noteMatch = workspace.notes.find((n) => n.id === entry.noteId);
+        return noteMatch ? `My Notes · ${noteMatch.title}` : 'My Notes';
+      }
+      return VIEW_LABELS[entry.view];
+    },
+    [workspace.notes],
+  );
+
+  const backTooltip = canGoBackInWorkspace
+    ? `Back to ${describeHistoryTarget(previousEntry, 'previous page')}`
+    : 'Back to Home Page';
+  const forwardTooltip = canGoForward
+    ? `Forward to ${describeHistoryTarget(nextEntry, 'next page')}`
+    : 'No forward page';
+
+  const sidebarNode = (
+    <LeftSidebar
+      subjects={workspace.subjects}
+      notes={workspace.notes}
+      activeSubjectId={activeSubject?.id || ''}
+      activeNoteId={activeNote?.id || ''}
+      activeView={activeView}
+      weakSpotCount={allWeakSpots.length}
+      streakDays={workspace.profile.streakDays}
+      xp={workspace.profile.xp}
+      trashCount={trashedNotes.length}
+      isDrawer={!isDesktop}
+      onCloseDrawer={!isDesktop ? () => setLeftOpen(false) : undefined}
+      onSelectNote={(id) => handleSelectNote(id, true)}
+      onSelectSubject={handleSelectSubject}
+      onCreateNote={handleCreateNote}
+      onDuplicateNote={handleDuplicateNote}
+      onRenameNote={handleRenameNote}
+      onDeleteNote={handleDeleteNote}
+      onCreateSubject={handleCreateSubject}
+      onRenameSubject={handleRenameSubject}
+      onDeleteSubject={handleDeleteSubject}
+      onSwitchView={handleSwitchView}
+      onOpenCommandPalette={() => setPaletteOpen(true)}
+      onOpenImportModal={() => setCaptureModal({ open: true, tab: 'scan' })}
+      onOpenShareImport={() => setShareModal({ open: true, bundle: null })}
+      onOpenStarterPacks={() => setStarterPacksOpen(true)}
+      onOpenTrash={() => setTrashOpen(true)}
+      onBackToHero={onBackToHero}
+    />
+  );
+
+  const studioNode = (
+    <AIStudyStudio
+      activeNote={activeNote}
+      activeSubject={activeSubject}
+      allNotes={workspace.notes}
+      flashcards={workspace.flashcards}
+      isDrawer={!isDesktop}
+      requestedTab={requestedStudioTab}
+      onCloseDrawer={!isDesktop ? () => setRightOpen(false) : undefined}
+      onInsertBlock={handleInsertBlockToActiveNote}
+      onAddFlashcards={handleAddFlashcards}
+      onUpdateFlashcard={handleUpdateFlashcard}
+      onRecordQuizAttempt={handleRecordQuizAttempt}
+      onHighlightConcept={handleHighlightConcept}
+      onNotify={notify}
+    />
+  );
+
+  const activeSubjectNotes = useMemo(
+    () =>
+      workspace.notes.filter(
+        (n) => n.subjectId === (activeSubject?.id || activeNote?.subjectId),
+      ),
+    [workspace.notes, activeSubject?.id, activeNote?.subjectId],
+  );
+
+  // Stable callbacks so React.memo on WorkspaceTopBar & SmartNoteEditor avoids needless re-renders
+  const handleToggleLeft = useCallback(() => {
+    setLeftOpen((v) => !v);
+    if (!isDesktop) setRightOpen(false);
+  }, [isDesktop]);
+
+  const handleToggleRight = useCallback(() => {
+    setRightOpen((v) => !v);
+    if (!isDesktop) setLeftOpen(false);
+  }, [isDesktop]);
+
+  const handleCreateDefaultNote = useCallback(() => handleCreateNote(), [handleCreateNote]);
+  const handleOpenPalette = useCallback(() => setPaletteOpen(true), []);
+  const handleToggleCoach = useCallback(() => setCoachOpen((v) => !v), []);
+  const handleOpenShortcuts = useCallback(() => setShortcutsOpen(true), []);
+  const handleOpenTour = useCallback(() => setTourOpen(true), []);
+  const handleOpenFocus = useCallback(() => setFocusModalOpen(true), []);
+  const handleOpenExport = useCallback(() => setExportModalOpen(true), []);
+  const handleToggleZen = useCallback(() => setZenMode((z) => !z), []);
+  const handleSelectNoteEditor = useCallback(
+    (id: string) => handleSelectNote(id, true),
+    [handleSelectNote],
+  );
+  const handleCreateTemplateDefault = useCallback(
+    (tplId: NoteTemplate['id']) => handleCreateNoteFromTemplate(tplId),
+    [handleCreateNoteFromTemplate],
+  );
+  const handleDuplicateActiveNote = useCallback(() => {
+    if (activeNote) handleDuplicateNote(activeNote.id);
+  }, [activeNote, handleDuplicateNote]);
+  const handleDeleteActiveNote = useCallback(() => {
+    if (activeNote) handleDeleteNote(activeNote.id);
+  }, [activeNote, handleDeleteNote]);
+  const handleMoveActiveNote = useCallback(
+    (targetSubjId: string) => {
+      if (activeNote) handleMoveNoteToSubject(activeNote.id, targetSubjId);
+    },
+    [activeNote, handleMoveNoteToSubject],
+  );
+  const handleAddSingleFlashcard = useCallback(
+    (card: Flashcard) => handleAddFlashcards([card]),
+    [handleAddFlashcards],
+  );
+  const handleOpenCaptureTab = useCallback(
+    (tab: 'scan' | 'lecture') => setCaptureModal({ open: true, tab }),
+    [],
+  );
+
+  return (
+    <div className="w-full h-dvh flex flex-col overflow-hidden bg-[#F8FAFC] dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100">
+      {/* Official-App Style Top Navigation Bar (Back / Forward + Interactive Breadcrumbs + Controls) */}
+      <WorkspaceTopBar
+        subjects={workspace.subjects}
+        activeSubject={activeSubject}
+        activeNote={activeNote}
+        activeView={activeView}
+        activeViewLabel={VIEW_LABELS[activeView]}
+        saveStatus={saveStatus}
+        theme={workspace.profile.theme}
+        zenMode={zenMode}
+        leftOpen={leftOpen}
+        rightOpen={rightOpen}
+        canGoBackInWorkspace={canGoBackInWorkspace}
+        canGoForward={canGoForward}
+        backTooltip={backTooltip}
+        forwardTooltip={forwardTooltip}
+        completedChecklistCount={completedChecklistCount}
+        totalChecklistCount={studyCoachSteps.length}
+        coachOpen={coachOpen}
+        onGoBack={goBack}
+        onGoForward={goForward}
+        onGoHome={onBackToHero}
+        onCreateNote={handleCreateDefaultNote}
+        onSelectSubject={handleSelectSubject}
+        onToggleLeft={handleToggleLeft}
+        onToggleRight={handleToggleRight}
+        onOpenCommandPalette={handleOpenPalette}
+        onToggleCoach={handleToggleCoach}
+        onOpenShortcuts={handleOpenShortcuts}
+        onOpenTour={handleOpenTour}
+        onOpenFocus={handleOpenFocus}
+        onOpenExport={handleOpenExport}
+        onToggleZen={handleToggleZen}
+        onToggleTheme={handleToggleTheme}
+      />
+
+      {/* Collapsible Beginner "Next Steps" Study Roadmap */}
+      <AnimatePresence>
+        {coachOpen && !zenMode && (
+          <NextStepCoachBar
+            steps={studyCoachSteps}
+            onClose={() => setCoachOpen(false)}
+            onJumpView={handleSwitchView}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Main 3-Pane Body (Desktop Docked + Mobile/Tablet Slide-Over Drawers) */}
+      <div className="relative flex-1 flex min-h-0 overflow-hidden">
+        {/* Desktop Left Sidebar */}
+        {!zenMode && isDesktop && leftOpen && sidebarNode}
+
+        {/* Mobile/Tablet Left Slide-Over Drawer */}
+        {!zenMode && !isDesktop && (
+          <>
+            <div
+              onClick={() => setLeftOpen(false)}
+              className={`no-print fixed inset-0 top-12 z-30 bg-slate-950/45 transition-opacity duration-200 ${
+                leftOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+              }`}
+              aria-hidden="true"
+            />
+            <div
+              className={`no-print fixed top-12 bottom-0 left-0 z-40 shadow-2xl will-change-transform transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                leftOpen ? 'translate-x-0' : '-translate-x-full'
+              }`}
+            >
+              {sidebarNode}
+            </div>
+          </>
+        )}
+
+        {/* Center Canvas (Rich Editor or Mastery Suite View with Smooth Transitions) */}
+        <main className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+          {showQuickStartBar && !zenMode && activeView === 'editor' && (
+            <QuickStartActionStrip
+              onDismiss={() => {
+                setShowQuickStartBar(false);
+                try {
+                  localStorage.setItem('be_quick_start_hidden', '1');
+                } catch {
+                  // ignore
+                }
+              }}
+              onSelectView={handleSwitchView}
+              onOpenCapture={() => setCaptureModal({ open: true, tab: 'scan' })}
+              onOpenStarterPacks={() => setStarterPacksOpen(true)}
+            />
+          )}
+
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={activeView}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -3 }}
+              transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+              className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden"
+            >
+              {activeView === 'editor' && (
+                <SmartNoteEditor
+                  note={activeNote}
+                  subjectNotes={activeSubjectNotes}
+                  subjects={workspace.subjects}
+                  highlightedKeyword={highlightedKeyword}
+                  canUndo={canUndoActiveNote}
+                  canRedo={canRedoActiveNote}
+                  onUndo={handleUndoNote}
+                  onRedo={handleRedoNote}
+                  onSelectNote={handleSelectNoteEditor}
+                  onCreateNote={handleCreateDefaultNote}
+                  onCreateFromTemplate={handleCreateTemplateDefault}
+                  onDuplicateNote={activeNote ? handleDuplicateActiveNote : undefined}
+                  onDeleteNote={activeNote ? handleDeleteActiveNote : undefined}
+                  onMoveNoteToSubject={activeNote ? handleMoveActiveNote : undefined}
+                  onOpenExport={handleOpenExport}
+                  onImportFileNote={handleSaveGeneratedNote}
+                  onUpdateNote={handleUpdateNote}
+                  onAddFlashcard={handleAddSingleFlashcard}
+                  onOpenCaptureModal={handleOpenCaptureTab}
+                  onNotify={notify}
+                />
+              )}
+
+          {activeView === 'problem-solver' && (
+            <ProblemSolverView
+              activeSubjectName={activeSubject?.name || 'Math & Science'}
+              onSaveAsNote={handleSaveGeneratedNote}
+              onAwardXp={(xpDelta) =>
+                handleAwardXp(xpDelta, 'notes', activeSubject?.id || 'general', 10)
+              }
+              onNotify={notify}
+            />
+          )}
+
+          {activeView === 'research' && (
+            <ResearchFactCheckView
+              activeNote={activeNote}
+              onInsertIntoActiveNote={handleInsertBlocksToActiveNote}
+              onSaveAsNewNote={handleSaveGeneratedNote}
+              onAwardXp={(xpDelta) =>
+                handleAwardXp(xpDelta, 'notes', activeSubject?.id || 'general', 8)
+              }
+              onNotify={notify}
+            />
+          )}
+
+          {activeView === 'cheat-sheet' && (
+            <CheatSheetView
+              activeNote={activeNote}
+              allNotes={workspace.notes}
+              activeSubjectName={activeSubject?.name || 'Study Notes'}
+              onSaveAsNote={handleSaveGeneratedNote}
+              onNotify={notify}
+            />
+          )}
+
+          {activeView === 'feynman' && (
+            <FeynmanModeView
+              activeNote={activeNote}
+              allNotes={workspace.notes}
+              onAwardXp={(xpDelta, act, sid) => handleAwardXp(xpDelta, act, sid, 15)}
+              onNotify={notify}
+            />
+          )}
+
+          {activeView === 'exam-simulator' && (
+            <ExamSimulatorView
+              subjects={workspace.subjects}
+              activeSubjectId={activeSubject?.id || ''}
+              allNotes={workspace.notes}
+              onRecordExamAttempt={handleRecordQuizAttempt}
+              onNotify={notify}
+            />
+          )}
+
+              {activeView === 'weak-spots' && (
+                <WeakSpotsPlannerView
+                  subjects={workspace.subjects}
+                  activeSubjectId={activeSubject?.id || ''}
+                  notes={workspace.notes}
+                  flashcards={workspace.flashcards}
+                  quizAttempts={workspace.quizAttempts}
+                  onUpdateSubject={handleUpdateSubject}
+                  onJumpToView={handleSwitchView}
+                />
+              )}
+
+              {activeView === 'vault' && (
+                <FormulaVaultView
+                  subjects={workspace.subjects}
+                  activeSubjectId={activeSubject?.id || ''}
+                  notes={workspace.notes}
+                  onOpenNote={(noteId) => handleSelectNote(noteId, true)}
+                />
+              )}
+
+              {activeView === 'rubric-checker' && <RubricCheckerView />}
+
+              {activeView === 'analytics' && (
+                <ProgressAnalyticsView
+                  subjects={workspace.subjects}
+                  flashcards={workspace.flashcards}
+                  quizAttempts={workspace.quizAttempts}
+                  studyLogs={workspace.studyLogs}
+                  streakDays={workspace.profile.streakDays}
+                  xp={workspace.profile.xp}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </main>
+
+        {/* Desktop Right AI Study Studio */}
+        {!zenMode && isDesktop && rightOpen && studioNode}
+
+        {/* Mobile/Tablet Right Slide-Over Drawer */}
+        {!zenMode && !isDesktop && (
+          <>
+            <div
+              onClick={() => setRightOpen(false)}
+              className={`no-print fixed inset-0 top-12 z-30 bg-slate-950/45 transition-opacity duration-200 ${
+                rightOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+              }`}
+              aria-hidden="true"
+            />
+            <div
+              className={`no-print fixed top-12 bottom-0 right-0 z-40 shadow-2xl will-change-transform transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                rightOpen ? 'translate-x-0' : 'translate-x-full'
+              }`}
+            >
+              {studioNode}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Modals */}
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        notes={workspace.notes}
+        subjects={workspace.subjects}
+        theme={workspace.profile.theme}
+        trashCount={trashedNotes.length}
+        onSelectNote={(id) => handleSelectNote(id, true)}
+        onCreateNote={() => handleCreateNote()}
+        onSwitchView={handleSwitchView}
+        onToggleTheme={handleToggleTheme}
+        onToggleZen={() => setZenMode((z) => !z)}
+        onOpenTrash={() => setTrashOpen(true)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+      />
+
+      <CaptureImportModal
+        open={captureModal.open}
+        initialTab={captureModal.tab}
+        subjectId={activeSubject?.id || workspace.subjects[0]?.id || 'subj-dsa'}
+        onClose={() => setCaptureModal((prev) => ({ ...prev, open: false }))}
+        onCreateNoteFromCapture={handleCreateNoteFromCapture}
+      />
+
+      <FocusSoundboardModal
+        open={focusModalOpen}
+        onClose={() => setFocusModalOpen(false)}
+        onPomodoroComplete={(mins) => {
+          handleAwardXp(35, 'pomodoro', activeSubject?.id || 'general', mins);
+          notify(`Completed ${mins}-minute focus block! +35 XP earned.`);
+        }}
+      />
+
+      <ExportShareModal
+        open={exportModalOpen}
+        onClose={() => setExportModalOpen(false)}
+        activeNote={activeNote}
+        subjectFlashcards={subjectFlashcards}
+        onOpenShareImport={() => {
+          setExportModalOpen(false);
+          setShareModal({ open: true, bundle: null });
+        }}
+      />
+
+      <SharedBundleModal
+        open={shareModal.open}
+        bundle={shareModal.bundle}
+        subjects={workspace.subjects}
+        defaultSubjectId={activeSubject?.id || workspace.subjects[0]?.id || ''}
+        onClose={() => {
+          setShareModal({ open: false, bundle: null });
+          if (window.location.hash.startsWith('#share=')) {
+            window.history.replaceState({}, '', window.location.pathname);
+          }
+        }}
+        onImport={handleImportSharedBundle}
+      />
+
+      <GuidedOnboardingModal
+        open={tourOpen}
+        onClose={handleCloseTour}
+        onSelectView={handleSwitchView}
+        onOpenStarterPacks={() => setStarterPacksOpen(true)}
+      />
+
+      <StarterPackModal
+        open={starterPacksOpen}
+        onClose={() => setStarterPacksOpen(false)}
+        onImportPack={handleImportStarterPack}
+      />
+
+      <KeyboardShortcutsModal
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+      />
+
+      <TrashBinModal
+        open={trashOpen}
+        onClose={() => setTrashOpen(false)}
+        trashedNotes={trashedNotes}
+        onRestore={(noteId) => handleRestoreNote(noteId)}
+        onPermanentDelete={handlePermanentDeleteNote}
+        onEmptyTrash={handleEmptyTrash}
+      />
+
+      {/* Smooth Animated Action Toast */}
+      <ActionToast toast={toast} onDismiss={() => setToast(null)} />
+    </div>
+  );
+}
