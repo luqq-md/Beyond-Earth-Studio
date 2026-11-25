@@ -3,6 +3,7 @@
   "appId": "1:860121106254:web:1b21ce48f34099e3af801f",
   "apiKey": "AIzaSyC4ZOLSR143ZDit-ab-ymimYrEZ7-4PtUY",
   "authDomain": "scientific-flames-fdrm3.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-beyondearthstudi-caf78cfb-c783-4c73-bd84-961f17d001b4",
   "storageBucket": "scientific-flames-fdrm3.firebasestorage.app",
   "messagingSenderId": "860121106254",
   "measurementId": "",

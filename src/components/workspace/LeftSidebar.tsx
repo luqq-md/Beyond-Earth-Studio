@@ -1,4 +1,5 @@
 import { memo, useMemo, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   ArrowLeft,
   BookOpen,
@@ -6,7 +7,6 @@ import {
   Calculator,
   CalendarClock,
   Check,
-  ChevronDown,
   ChevronRight,
   ClipboardCheck,
   Copy,
@@ -254,7 +254,7 @@ export const LeftSidebar = memo(function LeftSidebar({
             onOpenCommandPalette();
             onCloseDrawer?.();
           }}
-          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#222C3E] text-xs text-slate-500 dark:text-slate-400 hover:border-slate-400 dark:hover:border-slate-600 transition-colors cursor-pointer"
+          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#222C3E] text-xs text-slate-500 dark:text-slate-400 hover:border-[#3F9E14]/60 dark:hover:border-[#80FF3B]/50 hover:text-slate-800 dark:hover:text-slate-200 transition-all shadow-2xs cursor-pointer"
         >
           <span className="flex items-center gap-1.5 truncate">
             <Search className="w-3.5 h-3.5 shrink-0" />
@@ -270,7 +270,7 @@ export const LeftSidebar = memo(function LeftSidebar({
               onCreateNote(activeSubjectId);
               onCloseDrawer?.();
             }}
-            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-[#3F9E14] hover:bg-[#348710] dark:bg-[#80FF3B] dark:hover:bg-[#96ff5d] text-white dark:text-zinc-950 text-[11px] font-semibold transition-all duration-150 active:scale-[0.98] cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-[#3F9E14] hover:bg-[#348710] dark:bg-[#80FF3B] dark:hover:bg-[#96ff5d] text-white dark:text-zinc-950 text-[11px] font-semibold transition-all duration-150 active:scale-[0.97] shadow-2xs cursor-pointer whitespace-nowrap"
           >
             <FilePlus2 className="w-3.5 h-3.5 shrink-0" />
             <span>New Note</span>
@@ -281,7 +281,7 @@ export const LeftSidebar = memo(function LeftSidebar({
               onOpenImportModal();
               onCloseDrawer?.();
             }}
-            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#222C3E] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1B2536] text-[11px] font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#222C3E] text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-[#1B2536] text-[11px] font-medium transition-all duration-150 active:scale-[0.97] shadow-2xs cursor-pointer whitespace-nowrap"
           >
             <Upload className="w-3.5 h-3.5 shrink-0" />
             <span>Scan / Audio</span>
@@ -294,7 +294,7 @@ export const LeftSidebar = memo(function LeftSidebar({
             onOpenStarterPacks();
             onCloseDrawer?.();
           }}
-          className="w-full inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg bg-white/75 dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#222C3E] text-slate-700 dark:text-slate-200 hover:border-[#3F9E14] dark:hover:border-[#80FF3B] text-[11px] font-medium transition-colors cursor-pointer"
+          className="w-full inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg bg-white/85 dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#222C3E] text-slate-700 dark:text-slate-200 hover:border-[#3F9E14] dark:hover:border-[#80FF3B] active:scale-[0.98] text-[11px] font-medium transition-all cursor-pointer"
         >
           <Layers className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B] shrink-0" />
           <span>Load Subject Starter Pack</span>
@@ -327,13 +327,20 @@ export const LeftSidebar = memo(function LeftSidebar({
                       onSwitchView(item.id);
                       onCloseDrawer?.();
                     }}
-                    className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-xs transition-all duration-150 cursor-pointer active:scale-[0.99] ${
+                    className={`relative w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-xs transition-colors duration-150 cursor-pointer active:scale-[0.99] ${
                       active
-                        ? 'bg-white dark:bg-[#182233] text-slate-950 dark:text-white font-semibold border border-[#DCE3EC] dark:border-[#263348] shadow-2xs'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-[#141C29] hover:text-slate-950 dark:hover:text-white border border-transparent'
+                        ? 'text-slate-950 dark:text-white font-semibold'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-[#141C29] hover:text-slate-950 dark:hover:text-white'
                     }`}
                   >
-                    <span className="flex items-center gap-2 truncate">
+                    {active && (
+                      <motion.span
+                        layoutId="sidebar-active-tool"
+                        transition={{ type: 'spring', stiffness: 480, damping: 36 }}
+                        className="absolute inset-0 rounded-lg bg-white dark:bg-[#182233] border border-[#DCE3EC] dark:border-[#263348] shadow-2xs"
+                      />
+                    )}
+                    <span className="relative z-10 flex items-center gap-2 truncate">
                       <Icon
                         className={`w-3.5 h-3.5 shrink-0 transition-colors ${
                           active ? 'text-[#3F9E14] dark:text-[#80FF3B]' : 'text-slate-400'
@@ -342,7 +349,7 @@ export const LeftSidebar = memo(function LeftSidebar({
                       <span className="truncate">{item.label}</span>
                     </span>
                     {item.meta && (
-                      <span className="font-mono-tabular text-[10px] text-slate-500 dark:text-slate-400 shrink-0">
+                      <span className="relative z-10 font-mono-tabular text-[10px] text-slate-500 dark:text-slate-400 shrink-0">
                         {item.meta}
                       </span>
                     )}
@@ -372,7 +379,7 @@ export const LeftSidebar = memo(function LeftSidebar({
                     onSwitchView('weak-spots');
                     onCloseDrawer?.();
                   }}
-                  className="w-full text-left px-2 py-1.5 rounded-lg bg-white dark:bg-[#131A26] border border-[#DCE3EC] dark:border-[#222C3E] hover:border-slate-300 dark:hover:border-slate-600 transition-colors cursor-pointer"
+                  className="w-full text-left px-2.5 py-2 rounded-lg bg-white dark:bg-[#131A26] border border-[#DCE3EC] dark:border-[#222C3E] hover:border-[#3F9E14]/60 dark:hover:border-[#80FF3B]/50 active:scale-[0.99] transition-all shadow-2xs cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-medium text-slate-800 dark:text-slate-100 truncate">
@@ -549,11 +556,11 @@ export const LeftSidebar = memo(function LeftSidebar({
                         }}
                         className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 truncate cursor-pointer flex-1 text-left"
                       >
-                        {isOpen ? (
-                          <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        ) : (
-                          <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        )}
+                        <ChevronRight
+                          className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150 ${
+                            isOpen ? 'rotate-90' : ''
+                          }`}
+                        />
                         <span
                           className="w-2 h-2 rounded-full shrink-0"
                           style={{ backgroundColor: subject.color }}

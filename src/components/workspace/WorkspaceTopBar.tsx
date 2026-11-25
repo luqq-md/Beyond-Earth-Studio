@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -14,8 +15,6 @@ import {
   Minimize2,
   Moon,
   MoreHorizontal,
-  PanelLeft,
-  PanelRight,
   Search,
   Sparkles,
   Sun,
@@ -24,6 +23,7 @@ import {
 import type { CenterViewMode, Note, Subject } from '../../types/workspace';
 import { formatTimerClock } from '../../utils/workspaceHelpers';
 import type { FocusTimerSnapshot } from './FocusSoundboardModal';
+import { AIBuddyTriggerIcon, StudyToolsTriggerIcon } from './WorkspaceBrandIcons';
 
 interface WorkspaceTopBarProps {
   subjects: Subject[];
@@ -134,15 +134,17 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
           <button
             type="button"
             onClick={onToggleLeft}
-            title="Toggle navigation sidebar"
-            aria-label="Toggle navigation sidebar"
-            className={`p-1.5 rounded-lg cursor-pointer transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+            aria-expanded={leftOpen}
+            title={leftOpen ? 'Hide Study Tools & Subjects' : 'Open Study Tools & Subjects'}
+            aria-label={leftOpen ? 'Hide Study Tools and Subjects' : 'Open Study Tools and Subjects'}
+            className={`group inline-flex items-center gap-1.5 h-8 px-2 rounded-lg border text-xs font-semibold cursor-pointer transition-all duration-150 active:scale-95 shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
               leftOpen
-                ? 'text-slate-900 dark:text-white bg-slate-100 dark:bg-[#172030]'
-                : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#172030]'
+                ? 'border-[#B9E2A8] dark:border-[#26462A] bg-[#EEF7EA] dark:bg-[#132316] text-slate-900 dark:text-white shadow-2xs'
+                : 'border-[#DCE3EC] dark:border-[#222C3E] bg-[#F8FAFC] dark:bg-[#131A26] text-slate-700 dark:text-slate-200 hover:border-[#3F9E14]/60 dark:hover:border-[#80FF3B]/50 hover:bg-white dark:hover:bg-[#182233]'
             }`}
           >
-            <PanelLeft className="w-4 h-4" />
+            <StudyToolsTriggerIcon active={leftOpen} className="w-4 h-4 shrink-0" />
+            <span className="hidden xl:inline">Tools</span>
           </button>
         )}
 
@@ -213,37 +215,49 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
               className="w-full inline-flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded-md font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-[#172030] transition-colors cursor-pointer min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
             >
               <span className="truncate">{activeSubject?.name || 'Study Studio'}</span>
-              <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" />
+              <ChevronDown
+                className={`w-3 h-3 text-slate-400 shrink-0 transition-transform duration-150 ${
+                  subjectMenuOpen ? 'rotate-180' : ''
+                }`}
+              />
             </button>
 
-            {subjectMenuOpen && (
-              <div className="absolute left-0 top-full mt-1.5 w-60 max-w-[calc(100vw-1.5rem)] max-h-[min(70dvh,320px)] overflow-y-auto overscroll-contain rounded-xl border border-[#DCE3EC] dark:border-[#243044] bg-white dark:bg-[#111827] shadow-2xl py-1.5 z-50">
-                <div className="px-3 py-1 text-[11px] font-medium text-slate-400">
-                  Switch Subject
-                </div>
-                {subjects.map((subj) => {
-                  const isCurrent = subj.id === activeSubject?.id;
-                  return (
-                    <button
-                      key={subj.id}
-                      type="button"
-                      onClick={() => {
-                        onSelectSubject(subj.id);
-                        setSubjectMenuOpen(false);
-                      }}
-                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs text-left transition-colors cursor-pointer ${
-                        isCurrent
-                          ? 'bg-[#EEF6EA] dark:bg-[#152518] text-[#2E7D10] dark:text-[#80FF3B] font-semibold'
-                          : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#172030]'
-                      }`}
-                    >
-                      <span className="truncate">{subj.name}</span>
-                      {isCurrent && <Check className="w-3.5 h-3.5 shrink-0" />}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+            <AnimatePresence>
+              {subjectMenuOpen && (
+                <motion.div
+                  initial={{ opacity: 0, y: -4, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                  transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+                  className="absolute left-0 top-full mt-1.5 w-60 max-w-[calc(100vw-1.5rem)] max-h-[min(70dvh,320px)] overflow-y-auto overscroll-contain rounded-xl border border-[#DCE3EC] dark:border-[#243044] bg-white dark:bg-[#111827] shadow-2xl py-1.5 z-50 origin-top-left"
+                >
+                  <div className="px-3 py-1 text-[11px] font-medium text-slate-400">
+                    Switch Subject
+                  </div>
+                  {subjects.map((subj) => {
+                    const isCurrent = subj.id === activeSubject?.id;
+                    return (
+                      <button
+                        key={subj.id}
+                        type="button"
+                        onClick={() => {
+                          onSelectSubject(subj.id);
+                          setSubjectMenuOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs text-left transition-colors cursor-pointer ${
+                          isCurrent
+                            ? 'bg-[#EEF6EA] dark:bg-[#152518] text-[#2E7D10] dark:text-[#80FF3B] font-semibold'
+                            : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#172030]'
+                        }`}
+                      >
+                        <span className="truncate">{subj.name}</span>
+                        {isCurrent && <Check className="w-3.5 h-3.5 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           <span className="hidden md:inline text-slate-300 dark:text-slate-700 select-none shrink-0">
@@ -377,10 +391,17 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
             <MoreHorizontal className="w-4 h-4" />
           </button>
 
-          {moreMenuOpen && (
-            <div className="absolute right-0 top-full mt-1.5 w-60 max-w-[calc(100vw-1rem)] max-h-[min(75dvh,380px)] overflow-y-auto overscroll-contain rounded-xl border border-[#DCE3EC] dark:border-[#243044] bg-white dark:bg-[#111827] shadow-2xl py-1.5 z-50 text-xs">
-              <div className="px-3.5 py-1.5 flex items-center justify-between border-b border-[#EEF2F6] dark:border-[#1E293B] text-[11px] text-slate-400">
-                <span>Workspace Tools</span>
+          <AnimatePresence>
+            {moreMenuOpen && (
+              <motion.div
+                initial={{ opacity: 0, y: -4, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+                className="absolute right-0 top-full mt-1.5 w-60 max-w-[calc(100vw-1rem)] max-h-[min(75dvh,380px)] overflow-y-auto overscroll-contain rounded-xl border border-[#DCE3EC] dark:border-[#243044] bg-white dark:bg-[#111827] shadow-2xl py-1.5 z-50 text-xs origin-top-right"
+              >
+                <div className="px-3.5 py-1.5 flex items-center justify-between border-b border-[#EEF2F6] dark:border-[#1E293B] text-[11px] text-slate-400">
+                  <span>Workspace Tools</span>
                 <span className="inline-flex items-center gap-1">
                   {saveStatus === 'saving' ? (
                     <>
@@ -535,24 +556,35 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
                 <Keyboard className="w-3.5 h-3.5 text-slate-400" />
                 <span>Keyboard Shortcuts</span>
               </button>
-            </div>
-          )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
-        {/* AI Study Studio Panel Toggle (Always visible) */}
+        {/* Signature AI Buddy & Chatbot Studio Toggle (Always visible & unmistakably distinct) */}
         {!zenMode && (
           <button
             type="button"
             onClick={onToggleRight}
-            title="Toggle AI Study Studio panel"
-            aria-label="Toggle AI Study Studio panel"
-            className={`p-1.5 rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+            aria-expanded={rightOpen}
+            title={
               rightOpen
-                ? 'text-[#3F9E14] dark:text-[#80FF3B] bg-[#EEF6EA] dark:bg-[#142516]'
-                : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#172030]'
+                ? 'Hide AI Study Buddy (Chat, Quiz & Flashcards)'
+                : 'Open AI Study Buddy (Chat, Quiz & Flashcards)'
+            }
+            aria-label={
+              rightOpen
+                ? 'Hide AI Study Buddy and Chatbot'
+                : 'Open AI Study Buddy and Chatbot'
+            }
+            className={`group inline-flex items-center gap-1.5 h-8 px-2 md:px-2.5 rounded-lg border text-xs font-semibold cursor-pointer transition-all duration-150 active:scale-95 shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+              rightOpen
+                ? 'border-slate-900 dark:border-[#80FF3B]/50 bg-slate-900 dark:bg-[#142516] text-white dark:text-[#80FF3B] shadow-2xs'
+                : 'border-[#B9E2A8] dark:border-[#26462A] bg-[#EEF7EA] dark:bg-[#132018] text-slate-900 dark:text-slate-100 hover:border-[#3F9E14] dark:hover:border-[#80FF3B] hover:bg-[#E4F4DD] dark:hover:bg-[#182B1E]'
             }`}
           >
-            <PanelRight className="w-4 h-4" />
+            <AIBuddyTriggerIcon active={rightOpen} onDark={rightOpen} className="w-4 h-4 shrink-0" />
+            <span className="hidden md:inline">AI Buddy</span>
           </button>
         )}
       </div>

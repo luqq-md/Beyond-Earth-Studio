@@ -32,6 +32,7 @@ import { aiClient } from '../../services/aiClient';
 import { buildGroundedContext, scheduleSM2 } from '../../services/workspaceStorage';
 import { computeQuizProgress } from '../../utils/workspaceHelpers';
 import { RichMathText } from './LatexBlock';
+import { AIBuddyTriggerIcon } from './WorkspaceBrandIcons';
 import type {
   ChatMessage,
   ConceptGraphData,
@@ -636,15 +637,15 @@ export const AIStudyStudio = memo(function AIStudyStudio({
       <div className="px-3 py-2 border-b border-[#DCE3EC] dark:border-[#1E2738] space-y-2 shrink-0">
         <div className="flex items-center justify-between gap-2 min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
-            <Sparkles className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B] shrink-0" />
+            <AIBuddyTriggerIcon active className="w-4 h-4 text-slate-900 dark:text-white shrink-0" />
             <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-              AI Study Studio
+              AI Study Buddy
             </span>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
             <div
-              className="inline-flex items-center rounded-lg bg-[#ECF1F8] dark:bg-[#141C29] p-0.5 text-[11px]"
+              className="inline-flex items-center rounded-lg bg-[#ECF1F8] dark:bg-[#141C29] border border-[#E2E8F2] dark:border-[#1E293B] p-0.5 text-[11px]"
               role="group"
               aria-label="AI Grounding Scope"
             >
@@ -654,27 +655,37 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                   { id: 'folder', label: 'Folder' },
                   { id: 'subject', label: 'Subject' },
                 ] as const
-              ).map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setScope(s.id)}
-                  className={`px-2 py-0.5 rounded-md font-medium transition-colors cursor-pointer ${
-                    scope === s.id
-                      ? 'bg-white dark:bg-[#1F2B3F] text-slate-950 dark:text-white shadow-xs'
-                      : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                  }`}
-                >
-                  {s.label}
-                </button>
-              ))}
+              ).map((s) => {
+                const active = scope === s.id;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setScope(s.id)}
+                    className={`relative px-2 py-0.5 rounded-md font-medium transition-colors duration-150 cursor-pointer ${
+                      active
+                        ? 'text-slate-950 dark:text-white font-semibold'
+                        : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="ai-scope-pill"
+                        transition={{ type: 'spring', stiffness: 500, damping: 38 }}
+                        className="absolute inset-0 rounded-md bg-white dark:bg-[#1F2B3F] shadow-2xs"
+                      />
+                    )}
+                    <span className="relative z-10">{s.label}</span>
+                  </button>
+                );
+              })}
             </div>
             {isDrawer && onCloseDrawer && (
               <button
                 type="button"
                 onClick={onCloseDrawer}
                 aria-label="Close AI Studio"
-                className="p-1 rounded text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                className="p-1 rounded-md text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#172030] transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -682,7 +693,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
           </div>
         </div>
 
-        {/* 6 Studio Tabs */}
+        {/* 6 Studio Tabs with Smooth Gliding Active Indicator */}
         <div className="grid grid-cols-6 gap-1">
           {STUDIO_TABS.map((t) => {
             const Icon = t.icon;
@@ -692,14 +703,21 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id)}
-                className={`flex flex-col items-center justify-center gap-0.5 py-1 rounded-lg text-[10px] font-medium transition-colors cursor-pointer ${
+                className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-lg text-[10px] font-medium transition-colors duration-150 cursor-pointer active:scale-95 ${
                   active
-                    ? 'bg-slate-900 dark:bg-[#80FF3B] text-white dark:text-zinc-950 font-semibold'
+                    ? 'text-white dark:text-zinc-950 font-semibold'
                     : 'text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-[#151E2E] hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{t.label}</span>
+                {active && (
+                  <motion.span
+                    layoutId="ai-studio-active-tab"
+                    transition={{ type: 'spring', stiffness: 480, damping: 36 }}
+                    className="absolute inset-0 rounded-lg bg-slate-900 dark:bg-[#80FF3B] shadow-xs"
+                  />
+                )}
+                <Icon className="relative z-10 w-3.5 h-3.5" />
+                <span className="relative z-10">{t.label}</span>
               </button>
             );
           })}
@@ -753,15 +771,18 @@ export const AIStudyStudio = memo(function AIStudyStudio({
               {messages.map((m) => {
                 const isStreamingThis = streamingMsgId === m.id;
                 return (
-                  <div
+                  <motion.div
                     key={m.id}
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
                     className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}
                   >
                     <div
-                      className={`max-w-[92%] rounded-xl px-3 py-2 text-xs leading-relaxed ${
+                      className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
                         m.role === 'user'
-                          ? 'bg-slate-900 dark:bg-[#80FF3B] text-white dark:text-zinc-950 whitespace-pre-wrap'
-                          : 'bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#222C3E] text-slate-800 dark:text-slate-100'
+                          ? 'bg-slate-900 dark:bg-[#80FF3B] text-white dark:text-zinc-950 whitespace-pre-wrap rounded-br-sm shadow-2xs'
+                          : 'bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#222C3E] text-slate-800 dark:text-slate-100 rounded-bl-sm shadow-2xs'
                       }`}
                     >
                       {m.role === 'assistant' ? (
@@ -815,12 +836,12 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                         </div>
                       )}
                     </div>
-                    <span className="text-[10px] text-slate-400 mt-0.5 px-1">
+                    <span className="text-[10px] text-slate-400 mt-1 px-1">
                       {m.role === 'assistant' && m.usedWebSearch ? 'Web Search · ' : ''}
                       {m.role === 'assistant' && m.socraticMode ? 'Socratic · ' : ''}
                       {m.timestamp}
                     </span>
-                  </div>
+                  </motion.div>
                 );
               })}
 
@@ -834,7 +855,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
 
             {/* 1-Tap Quick Prompts for instant zero-friction study help */}
             {messages.length <= 2 && !chatBusy && (
-              <div className="px-2.5 pt-2 pb-1 border-t border-[#EAEFF5] dark:border-[#1B2434] bg-[#FAFBFD] dark:bg-[#0D131C] flex flex-wrap gap-1.5">
+              <div className="px-2.5 pt-2 pb-1.5 border-t border-[#EAEFF5] dark:border-[#1B2434] bg-[#FAFBFD] dark:bg-[#0D131C] flex flex-wrap gap-1.5">
                 {[
                   { label: 'Explain simply', prompt: 'Explain the key ideas in this note simply with an everyday analogy.' },
                   { label: '3 exam questions', prompt: 'Give me 3 likely exam questions from this note with brief model answers.' },
@@ -845,7 +866,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                     key={chip.label}
                     type="button"
                     onClick={() => void sendChatText(chip.prompt)}
-                    className="px-2 py-1 rounded-lg text-[11px] font-medium bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#243044] text-slate-600 dark:text-slate-300 hover:border-[#3F9E14] dark:hover:border-[#80FF3B] hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#243044] text-slate-600 dark:text-slate-300 hover:border-[#3F9E14] dark:hover:border-[#80FF3B] hover:text-slate-950 dark:hover:text-white active:scale-[0.97] transition-all cursor-pointer shadow-2xs"
                   >
                     {chip.label}
                   </button>
@@ -855,40 +876,42 @@ export const AIStudyStudio = memo(function AIStudyStudio({
 
             <form
               onSubmit={(e) => void handleSendChat(e)}
-              className="p-2.5 border-t border-[#DCE3EC] dark:border-[#1E2738] bg-white dark:bg-[#101722] flex items-center gap-1.5"
+              className="p-2.5 border-t border-[#DCE3EC] dark:border-[#1E2738] bg-white dark:bg-[#0F1622]"
             >
-              <input
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-                placeholder={
-                  useWebSearch
-                    ? 'Ask a live web question with sources...'
-                    : socraticMode
-                      ? 'Ask a question (hints only)...'
-                      : `Ask about this ${scope}...`
-                }
-                className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#F5F8FC] dark:bg-[#161F2E] border border-[#DCE3EC] dark:border-[#243044] text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#3F9E14]"
-              />
-              {chatBusy ? (
-                <button
-                  type="button"
-                  onClick={handleStopStream}
-                  title="Stop generating"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold cursor-pointer shrink-0"
-                >
-                  <Square className="w-3 h-3" />
-                  <span>Stop</span>
-                </button>
-              ) : (
-                <button
-                  type="submit"
-                  disabled={!chatInput.trim()}
-                  className="p-1.5 rounded-lg bg-[#3F9E14] dark:bg-[#80FF3B] text-white dark:text-zinc-950 disabled:opacity-45 cursor-pointer shrink-0"
-                  aria-label="Send message"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                </button>
-              )}
+              <div className="flex items-center gap-1.5 rounded-xl bg-[#F4F7FB] dark:bg-[#151E2E] border border-[#DCE3EC] dark:border-[#243044] p-1 pl-3 transition-all focus-within:border-[#3F9E14] dark:focus-within:border-[#80FF3B] focus-within:ring-2 focus-within:ring-[#3F9E14]/15 dark:focus-within:ring-[#80FF3B]/15">
+                <input
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  placeholder={
+                    useWebSearch
+                      ? 'Ask a live web question with sources...'
+                      : socraticMode
+                        ? 'Ask a question (hints only)...'
+                        : `Ask about this ${scope}...`
+                  }
+                  className="flex-1 min-w-0 py-1 bg-transparent text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
+                />
+                {chatBusy ? (
+                  <button
+                    type="button"
+                    onClick={handleStopStream}
+                    title="Stop generating"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold active:scale-95 transition-all cursor-pointer shrink-0"
+                  >
+                    <Square className="w-3 h-3" />
+                    <span>Stop</span>
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={!chatInput.trim()}
+                    className="p-1.5 rounded-lg bg-[#3F9E14] hover:bg-[#348710] dark:bg-[#80FF3B] dark:hover:bg-[#95ff5c] text-white dark:text-zinc-950 disabled:opacity-35 active:scale-95 transition-all cursor-pointer shrink-0"
+                    aria-label="Send message"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </form>
           </div>
         )}

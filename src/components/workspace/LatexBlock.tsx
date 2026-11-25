@@ -28,7 +28,7 @@ export function LatexBlock({ expression, displayMode = true, className = '' }: L
 
   return (
     <div
-      className={`overflow-x-auto py-1 text-slate-900 dark:text-slate-100 ${className}`}
+      className={`max-w-full overflow-x-auto py-1 text-[0.88rem] sm:text-base text-slate-900 dark:text-slate-100 [&_.katex-display]:my-1 [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_.katex-display]:px-1 ${className}`}
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );

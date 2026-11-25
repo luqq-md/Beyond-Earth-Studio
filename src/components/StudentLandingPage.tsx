@@ -201,25 +201,35 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
         </div>
 
         {/* Mobile Menu Dropdown */}
-        {mobileMenuOpen && (
-          <div className="md:hidden border-t border-[#DCE3EC] bg-white px-5 py-3 space-y-1">
-            {[
-              { href: '#try-it-live', label: 'Try It Live' },
-              { href: '#study-tools', label: 'Study Tools' },
-              { href: '#starter-packs', label: 'Starter Packs' },
-              { href: '#how-it-works', label: 'How It Works' },
-            ].map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                onClick={() => setMobileMenuOpen(false)}
-                className="block py-2 text-sm font-medium text-slate-700 hover:text-slate-950"
-              >
-                {link.label}
-              </a>
-            ))}
-          </div>
-        )}
+        <AnimatePresence>
+          {mobileMenuOpen && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              className="md:hidden overflow-hidden border-t border-[#DCE3EC] bg-white"
+            >
+              <div className="px-5 py-3 space-y-1">
+                {[
+                  { href: '#try-it-live', label: 'Try It Live' },
+                  { href: '#study-tools', label: 'Study Tools' },
+                  { href: '#starter-packs', label: 'Starter Packs' },
+                  { href: '#how-it-works', label: 'How It Works' },
+                ].map((link) => (
+                  <a
+                    key={link.href}
+                    href={link.href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="block py-2 text-sm font-medium text-slate-700 hover:text-slate-950 transition-colors"
+                  >
+                    {link.label}
+                  </a>
+                ))}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </header>
 
       {/* =====================================================================
@@ -266,18 +276,18 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
               <button
                 type="button"
                 onClick={() => onLaunchWorkspace()}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#80FF3B] hover:bg-[#95ff5c] text-zinc-950 text-sm font-bold transition-colors cursor-pointer whitespace-nowrap"
+                className="group inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#80FF3B] hover:bg-[#95ff5c] text-zinc-950 text-sm font-bold shadow-lg shadow-slate-950/25 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 cursor-pointer whitespace-nowrap"
               >
                 <span>Start Studying Free</span>
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5" />
               </button>
 
               <a
                 href="#try-it-live"
-                className="inline-flex items-center gap-1.5 text-sm font-semibold text-white hover:text-[#A5FF70] transition-colors whitespace-nowrap"
+                className="group inline-flex items-center gap-1.5 text-sm font-semibold text-white hover:text-[#A5FF70] transition-colors whitespace-nowrap"
               >
                 <span>Try interactive preview</span>
-                <ChevronRight className="w-4 h-4" />
+                <ChevronRight className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5" />
               </a>
             </div>
 
@@ -314,11 +324,11 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
             </p>
           </div>
 
-          {/* Segmented Interactive Tab Switcher */}
+          {/* Segmented Interactive Tab Switcher with Smooth Gliding Pill */}
           <div
             role="tablist"
             aria-label="Interactive feature preview tabs"
-            className="inline-flex max-w-full overflow-x-auto no-scrollbar gap-1 p-1 rounded-xl bg-white border border-[#DCE3EC]"
+            className="inline-flex max-w-full overflow-x-auto no-scrollbar gap-1 p-1 rounded-xl bg-white border border-[#DCE3EC] shadow-2xs"
           >
             {(
               [
@@ -327,22 +337,30 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
                 { id: 'flashcards', label: 'Cards & Quiz' },
                 { id: 'cheatsheet', label: 'Plan & Cheat Sheet' },
               ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={previewTab === tab.id}
-                onClick={() => setPreviewTab(tab.id)}
-                className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  previewTab === tab.id
-                    ? 'bg-slate-950 text-white'
-                    : 'text-slate-600 hover:text-slate-950 hover:bg-slate-50'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+            ).map((tab) => {
+              const active = previewTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setPreviewTab(tab.id)}
+                  className={`relative px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    active ? 'text-white' : 'text-slate-600 hover:text-slate-950'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="landing-preview-tab"
+                      transition={{ type: 'spring', stiffness: 480, damping: 36 }}
+                      className="absolute inset-0 rounded-lg bg-slate-950 shadow-xs"
+                    />
+                  )}
+                  <span className="relative z-10">{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -440,23 +458,31 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
               <div className="lg:col-span-7 p-6 sm:p-8 space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="inline-flex gap-1 p-1 rounded-lg bg-[#F1F5FA]">
-                    {DEMO_SOLVER_PROBLEMS.map((prob) => (
-                      <button
-                        key={prob.id}
-                        type="button"
-                        onClick={() => {
-                          setSolverId(prob.id as 'calc' | 'physics');
-                          setRevealedSteps(1);
-                        }}
-                        className={`px-3 py-1 rounded-md text-xs font-semibold cursor-pointer ${
-                          solverId === prob.id
-                            ? 'bg-white text-slate-950 shadow-sm'
-                            : 'text-slate-600 hover:text-slate-950'
-                        }`}
-                      >
-                        {prob.label}
-                      </button>
-                    ))}
+                    {DEMO_SOLVER_PROBLEMS.map((prob) => {
+                      const active = solverId === prob.id;
+                      return (
+                        <button
+                          key={prob.id}
+                          type="button"
+                          onClick={() => {
+                            setSolverId(prob.id as 'calc' | 'physics');
+                            setRevealedSteps(1);
+                          }}
+                          className={`relative px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                            active ? 'text-slate-950' : 'text-slate-600 hover:text-slate-950'
+                          }`}
+                        >
+                          {active && (
+                            <motion.span
+                              layoutId="landing-solver-pill"
+                              transition={{ type: 'spring', stiffness: 480, damping: 36 }}
+                              className="absolute inset-0 rounded-md bg-white shadow-2xs"
+                            />
+                          )}
+                          <span className="relative z-10">{prob.label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
 
                   <button
@@ -918,7 +944,7 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
               onClick={() =>
                 onLaunchWorkspace({ initialView: 'editor', starterPackId: pack.id })
               }
-              className="group text-left p-5 rounded-2xl bg-white border border-[#DCE3EC] hover:border-[#3F9E14] transition-colors flex flex-col justify-between gap-4 cursor-pointer"
+              className="group text-left p-5 rounded-2xl bg-white border border-[#DCE3EC] hover:border-[#3F9E14] hover:-translate-y-0.5 hover:shadow-md hover:shadow-slate-900/5 active:translate-y-0 transition-all duration-150 flex flex-col justify-between gap-4 cursor-pointer"
             >
               <div className="space-y-2.5">
                 <div className="text-xs font-semibold text-slate-500">
@@ -938,7 +964,7 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
                 </div>
                 <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-950 group-hover:text-[#3F9E14] transition-colors">
                   <span>Load &amp; Open</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <ArrowRight className="w-3.5 h-3.5 transition-transform duration-150 group-hover:translate-x-0.5" />
                 </span>
               </div>
             </button>
@@ -989,10 +1015,10 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
             <button
               type="button"
               onClick={() => onLaunchWorkspace()}
-              className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#80FF3B] hover:bg-[#95ff5c] text-zinc-950 text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="group inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#80FF3B] hover:bg-[#95ff5c] text-zinc-950 text-sm font-bold hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0"
             >
               <span>Open Study Workspace</span>
-              <ArrowRight className="w-4 h-4" />
+              <ArrowRight className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5" />
             </button>
           </div>
         </div>

@@ -371,11 +371,14 @@ export function WorkspaceShell({
       } else if (!isTyping && e.key === '?') {
         e.preventDefault();
         setShortcutsOpen((v) => !v);
+      } else if (e.key === 'Escape' && !isDesktop && (leftOpen || rightOpen)) {
+        setLeftOpen(false);
+        setRightOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [isDesktop, leftOpen, rightOpen]);
 
   const activeNote = useMemo(
     () => workspace.notes.find((n) => n.id === activeNoteId) || workspace.notes[0] || null,
@@ -1293,15 +1296,28 @@ export function WorkspaceShell({
 
       {/* Main 3-Pane Body (Desktop Docked + Mobile/Tablet Slide-Over Drawers) */}
       <div className="relative flex-1 flex min-h-0 overflow-hidden">
-        {/* Desktop Left Sidebar */}
-        {!zenMode && isDesktop && leftOpen && sidebarNode}
+        {/* Desktop Left Sidebar (smooth glide open/close) */}
+        <AnimatePresence initial={false}>
+          {!zenMode && isDesktop && leftOpen && (
+            <motion.div
+              key="desktop-left-sidebar"
+              initial={{ width: 0, opacity: 0 }}
+              animate={{ width: 240, opacity: 1 }}
+              exit={{ width: 0, opacity: 0 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="no-print shrink-0 h-full overflow-hidden"
+            >
+              {sidebarNode}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Mobile/Tablet Left Slide-Over Drawer */}
         {!zenMode && !isDesktop && (
           <>
             <div
               onClick={() => setLeftOpen(false)}
-              className={`no-print fixed inset-0 top-12 z-30 bg-slate-950/45 transition-opacity duration-200 ${
+              className={`no-print fixed inset-0 top-12 z-30 bg-slate-950/45 backdrop-blur-[2px] transition-opacity duration-200 ${
                 leftOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
               }`}
               aria-hidden="true"
@@ -1444,15 +1460,28 @@ export function WorkspaceShell({
           </AnimatePresence>
         </main>
 
-        {/* Desktop Right AI Study Studio */}
-        {!zenMode && isDesktop && rightOpen && studioNode}
+        {/* Desktop Right AI Study Studio (smooth glide open/close) */}
+        <AnimatePresence initial={false}>
+          {!zenMode && isDesktop && rightOpen && (
+            <motion.div
+              key="desktop-right-studio"
+              initial={{ width: 0, opacity: 0 }}
+              animate={{ width: 356, opacity: 1 }}
+              exit={{ width: 0, opacity: 0 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="no-print shrink-0 h-full overflow-hidden"
+            >
+              {studioNode}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Mobile/Tablet Right Slide-Over Drawer */}
         {!zenMode && !isDesktop && (
           <>
             <div
               onClick={() => setRightOpen(false)}
-              className={`no-print fixed inset-0 top-12 z-30 bg-slate-950/45 transition-opacity duration-200 ${
+              className={`no-print fixed inset-0 top-12 z-30 bg-slate-950/45 backdrop-blur-[2px] transition-opacity duration-200 ${
                 rightOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
               }`}
               aria-hidden="true"
