@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
   BookOpen,
@@ -19,9 +20,15 @@ import {
   X,
 } from 'lucide-react';
 import { SUBJECT_STARTER_PACKS, SubjectStarterPack } from '../data/starterPacks';
+import type { CharacterSource } from '../types/hero';
 import type { CenterViewMode } from '../types/workspace';
 import { Hero3DCanvas } from './Hero3DCanvas';
 import { LatexBlock, RichMathText } from './workspace/LatexBlock';
+
+const HERO_YETI_SOURCE: CharacterSource = {
+  type: 'yeti',
+  label: '3D Study Yeti',
+};
 
 interface StudentLandingPageProps {
   onLaunchWorkspace: (options?: {
@@ -225,7 +232,7 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
       >
         {/* Interactive Cursor-Follow 3D Yeti Mascot shifted right for balanced readability */}
         <Hero3DCanvas
-          characterSource={{ type: 'yeti', label: '3D Study Yeti' }}
+          characterSource={HERO_YETI_SOURCE}
           mascotShiftX={1.25}
         />
 
@@ -339,8 +346,16 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
           </div>
         </div>
 
-        {/* Single-Elevation Preview Stage */}
+        {/* Single-Elevation Preview Stage with Smooth Tab Transitions */}
         <div className="rounded-2xl bg-white border border-[#DCE3EC] overflow-hidden">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={previewTab}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            >
           {/* Preview Tab 1: Smart Notes & Highlight-to-Explain */}
           {previewTab === 'notes' && (
             <div className="grid lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[#E5ECF4]">
@@ -459,8 +474,11 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
 
                 <div className="space-y-3">
                   {activeSolver.steps.slice(0, revealedSteps).map((step, index) => (
-                    <div
+                    <motion.div
                       key={step.title}
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
                       className="p-4 rounded-xl border border-[#DCE3EC] bg-white space-y-2"
                     >
                       <div className="text-xs font-semibold text-slate-500">
@@ -480,7 +498,7 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
                           </div>
                         </>
                       )}
-                    </div>
+                    </motion.div>
                   ))}
                 </div>
 
@@ -708,6 +726,8 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
               </div>
             </div>
           )}
+            </motion.div>
+          </AnimatePresence>
         </div>
       </section>
 
@@ -743,16 +763,28 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
                   side with clickable timestamps.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-slate-700 pt-3 border-t border-[#E5ECF4]">
-                <span className="inline-flex items-center gap-1.5">
-                  <ScanLine className="w-3.5 h-3.5 text-[#3F9E14]" /> Photo-to-Notes Scanner
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <Mic className="w-3.5 h-3.5 text-[#3F9E14]" /> Live Lecture Transcriber
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <BookOpen className="w-3.5 h-3.5 text-[#3F9E14]" /> Split YouTube &amp; PDF View
-                </span>
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-semibold pt-3 border-t border-[#E5ECF4]">
+                <button
+                  type="button"
+                  onClick={() => onLaunchWorkspace({ initialView: 'editor' })}
+                  className="inline-flex items-center gap-1.5 text-[#3F9E14] hover:underline cursor-pointer"
+                >
+                  <ScanLine className="w-3.5 h-3.5" /> Open Smart Notes &amp; Scanner
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onLaunchWorkspace({ initialView: 'editor', starterPackId: 'cs-coding' })}
+                  className="inline-flex items-center gap-1.5 text-slate-800 hover:text-[#3F9E14] hover:underline cursor-pointer"
+                >
+                  <Mic className="w-3.5 h-3.5 text-[#3F9E14]" /> Live Lecture &amp; Split PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onLaunchWorkspace({ initialView: 'vault' })}
+                  className="inline-flex items-center gap-1.5 text-slate-800 hover:text-[#3F9E14] hover:underline cursor-pointer"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-[#3F9E14]" /> Formula Vault
+                </button>
               </div>
             </div>
 
@@ -802,13 +834,21 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
                   to on the bus.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium text-slate-700 pt-3 border-t border-[#E5ECF4]">
-                <span className="inline-flex items-center gap-1.5">
-                  <Layers className="w-3.5 h-3.5 text-[#3F9E14]" /> Spaced Repetition Cards
-                </span>
-                <span className="inline-flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-semibold pt-3 border-t border-[#E5ECF4]">
+                <button
+                  type="button"
+                  onClick={() => onLaunchWorkspace({ initialView: 'feynman' })}
+                  className="inline-flex items-center gap-1.5 text-[#3F9E14] hover:underline cursor-pointer"
+                >
+                  <Layers className="w-3.5 h-3.5" /> Try Teach-to-Learn Mode
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onLaunchWorkspace({ initialView: 'weak-spots' })}
+                  className="inline-flex items-center gap-1.5 text-slate-800 hover:text-[#3F9E14] hover:underline cursor-pointer"
+                >
                   <Lightbulb className="w-3.5 h-3.5 text-[#3F9E14]" /> Memory Mnemonics
-                </span>
+                </button>
               </div>
             </div>
 
@@ -825,16 +865,28 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
                   citations, and print a 1-page exam cram sheet.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-slate-700 pt-3 border-t border-[#E5ECF4]">
-                <span className="inline-flex items-center gap-1.5">
-                  <CalendarClock className="w-3.5 h-3.5 text-[#3F9E14]" /> Daily Exam Planner
-                </span>
-                <span className="inline-flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-semibold pt-3 border-t border-[#E5ECF4]">
+                <button
+                  type="button"
+                  onClick={() => onLaunchWorkspace({ initialView: 'weak-spots' })}
+                  className="inline-flex items-center gap-1.5 text-[#3F9E14] hover:underline cursor-pointer"
+                >
+                  <CalendarClock className="w-3.5 h-3.5" /> Open Daily Exam Planner
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onLaunchWorkspace({ initialView: 'cheat-sheet' })}
+                  className="inline-flex items-center gap-1.5 text-slate-800 hover:text-[#3F9E14] hover:underline cursor-pointer"
+                >
                   <FileSpreadsheet className="w-3.5 h-3.5 text-[#3F9E14]" /> 1-Page Cheat Sheet
-                </span>
-                <span className="inline-flex items-center gap-1.5">
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onLaunchWorkspace({ initialView: 'exam-simulator' })}
+                  className="inline-flex items-center gap-1.5 text-slate-800 hover:text-[#3F9E14] hover:underline cursor-pointer"
+                >
                   <GraduationCap className="w-3.5 h-3.5 text-[#3F9E14]" /> Timed Mock Exams
-                </span>
+                </button>
               </div>
             </div>
           </div>

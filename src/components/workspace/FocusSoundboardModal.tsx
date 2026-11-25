@@ -17,6 +17,7 @@ import {
   Wind,
   X,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { ambientAudio, AmbientTrackId } from '../../services/ambientAudio';
 import {
   encodeSharedBundle,
@@ -24,11 +25,19 @@ import {
   exportNoteToMarkdown,
 } from '../../services/workspaceStorage';
 import type { Flashcard, Note } from '../../types/workspace';
+import { formatTimerClock } from '../../utils/workspaceHelpers';
+
+export interface FocusTimerSnapshot {
+  running: boolean;
+  secondsLeft: number;
+  phase: 'focus' | 'break';
+}
 
 interface FocusSoundboardModalProps {
   open: boolean;
   onClose: () => void;
   onPomodoroComplete: (minutes: number) => void;
+  onTimerStateChange?: (state: FocusTimerSnapshot) => void;
 }
 
 const TRACKS: Array<{ id: AmbientTrackId; label: string; icon: typeof CloudRain }> = [
@@ -42,6 +51,7 @@ export function FocusSoundboardModal({
   open,
   onClose,
   onPomodoroComplete,
+  onTimerStateChange,
 }: FocusSoundboardModalProps) {
   const [preset, setPreset] = useState<'25-5' | '50-10'>('25-5');
   const [phase, setPhase] = useState<'focus' | 'break'>('focus');
@@ -53,6 +63,19 @@ export function FocusSoundboardModal({
     coffee: 0,
     white: 0,
   });
+
+  useEffect(() => {
+    onTimerStateChange?.({ running, secondsLeft, phase });
+  }, [running, secondsLeft, phase, onTimerStateChange]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   useEffect(() => {
     if (!running) return;
@@ -87,18 +110,20 @@ export function FocusSoundboardModal({
 
   if (!open) return null;
 
-  const mins = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
-  const secs = String(secondsLeft % 60).padStart(2, '0');
+  const formattedClock = formatTimerClock(secondsLeft);
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Focus Suite and Ambient Soundboard"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-[2px]"
       onClick={onClose}
     >
-      <div
+      <motion.div
+        initial={{ opacity: 0, scale: 0.97, y: 6 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
         className="w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-2xl bg-white dark:bg-[#111722] border border-[#DCE3EC] dark:border-[#222C3E] p-5 sm:p-6 shadow-2xl space-y-5"
         onClick={(e) => e.stopPropagation()}
       >
@@ -138,7 +163,7 @@ export function FocusSoundboardModal({
           </div>
 
           <div className="font-mono-tabular text-5xl font-semibold tracking-tight text-slate-900 dark:text-white">
-            {mins}:{secs}
+            {formattedClock}
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400">
             {phase === 'focus' ? 'Focus Interval · +35 XP on completion' : 'Short Recovery Break'}
@@ -209,7 +234,7 @@ export function FocusSoundboardModal({
             })}
           </div>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

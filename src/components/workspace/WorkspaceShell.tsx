@@ -31,12 +31,12 @@ import { AIStudyStudio } from './AIStudyStudio';
 import { CaptureImportModal } from './CaptureImportModal';
 import { CheatSheetView } from './CheatSheetView';
 import { CommandPalette } from './CommandPalette';
-import { ExportShareModal, FocusSoundboardModal } from './FocusSoundboardModal';
+import { ExportShareModal, FocusSoundboardModal, type FocusTimerSnapshot } from './FocusSoundboardModal';
 import {
   GuidedOnboardingModal,
-  QuickStartActionStrip,
   StarterPackModal,
 } from './GuidedOnboardingModal';
+import { evaluateSessionChecklist } from '../../utils/workspaceHelpers';
 import { LeftSidebar } from './LeftSidebar';
 import { ExamSimulatorView, FeynmanModeView, RubricCheckerView } from './MasteryToolsSuite';
 import { NextStepCoachBar, type StudyCoachStep } from './NextStepCoachBar';
@@ -132,19 +132,18 @@ export function WorkspaceShell({
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
 
-  const [tourOpen, setTourOpen] = useState<boolean>(() => {
-    try {
-      return !localStorage.getItem('be_study_tour_done');
-    } catch {
-      return false;
-    }
+  // Never block first-time arrival with a modal popup; Tour remains 1 click away in the top menu
+  const [tourOpen, setTourOpen] = useState<boolean>(false);
+  const [focusTimer, setFocusTimer] = useState<FocusTimerSnapshot>({
+    running: false,
+    secondsLeft: 25 * 60,
+    phase: 'focus',
   });
-  const [showQuickStartBar, setShowQuickStartBar] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('be_quick_start_hidden') !== '1';
-    } catch {
-      return true;
-    }
+  const [sessionProgress, setSessionProgress] = useState({
+    editedNote: false,
+    usedAi: false,
+    reviewedCard: false,
+    completedQuiz: false,
   });
   const [shareModal, setShareModal] = useState<{
     open: boolean;
@@ -925,6 +924,7 @@ export function WorkspaceShell({
         ...prev,
         quizAttempts: [attempt, ...prev.quizAttempts],
       }));
+      setSessionProgress((p) => (p.completedQuiz ? p : { ...p, completedQuiz: true }));
       void syncCloud((t) => cloudWorkspaceApi.recordQuizAttempt(t, attempt));
       handleAwardXp(xpBonus, 'quiz', attempt.subjectId, 12);
     },
@@ -1050,61 +1050,60 @@ export function WorkspaceShell({
     [isDesktop, zenMode],
   );
 
-  // Beginner-friendly live Study Roadmap checklist derived from real workspace state
+  // Live interactive Study Roadmap checklist driven by genuine session actions (never stale 4/4 on arrival)
   const studyCoachSteps: StudyCoachStep[] = useMemo(() => {
     const todayStr = new Date().toISOString().slice(0, 10);
     const dueCardsCount = workspace.flashcards.filter((c) => c.nextReviewAt <= todayStr).length;
-    const hasNotes = workspace.notes.length > 0;
-    const hasReviewedFlashcards = workspace.flashcards.some((c) => c.repetitions > 0);
-    const hasQuizOrExam = workspace.quizAttempts.length > 0;
-    const hasStudyActivityToday = workspace.studyLogs.some((l) => l.date === todayStr);
+    const evaluated = evaluateSessionChecklist({
+      editedOrCreatedNoteThisSession: sessionProgress.editedNote,
+      usedAiOrResearchThisSession: sessionProgress.usedAi,
+      reviewedFlashcardThisSession: sessionProgress.reviewedCard,
+      completedQuizOrExamThisSession: sessionProgress.completedQuiz,
+      dueCardsCount,
+      noteCount: workspace.notes.length,
+    });
 
-    return [
-      {
-        id: 'step-notes',
-        title: 'Write or import notes',
-        description: hasNotes
-          ? `${workspace.notes.length} note${workspace.notes.length === 1 ? '' : 's'} ready to edit or drag-drop files.`
-          : 'Create your first note or drop a .md / .pdf / photo.',
+    const stepConfigs: Record<
+      (typeof evaluated.items)[number]['id'],
+      { title: string; actionLabel: string; onAction: () => void }
+    > = {
+      'step-notes': {
+        title: 'Write or edit a note',
         actionLabel: 'Open My Notes',
-        done: hasNotes,
         onAction: () => handleSwitchView('editor'),
       },
-      {
-        id: 'step-ai',
-        title: 'Ask AI or fact-check',
-        description: 'Chat with your notes on the right or verify facts with Live Google Search.',
+      'step-ai': {
+        title: 'Ask AI or solve a problem',
         actionLabel: 'Open AI Buddy',
-        done: hasStudyActivityToday,
-        onAction: () => openStudioToTab('chat'),
+        onAction: () => {
+          setSessionProgress((p) => (p.usedAi ? p : { ...p, usedAi: true }));
+          openStudioToTab('chat');
+        },
       },
-      {
-        id: 'step-cards',
-        title: 'Review flashcards',
-        description:
-          dueCardsCount > 0
-            ? `${dueCardsCount} card${dueCardsCount === 1 ? '' : 's'} due for quick active recall.`
-            : 'All caught up! Generate more cards from any note.',
+      'step-cards': {
+        title: 'Flip & rate flashcards',
         actionLabel: 'Study Cards',
-        done: hasReviewedFlashcards,
         onAction: () => openStudioToTab('flashcards'),
       },
-      {
-        id: 'step-quiz',
-        title: 'Test yourself',
-        description: hasQuizOrExam
-          ? `${workspace.quizAttempts.length} quiz attempt${workspace.quizAttempts.length === 1 ? '' : 's'} logged.`
-          : 'Run a 5-question quiz or timed mock exam to find weak spots.',
+      'step-quiz': {
+        title: 'Test yourself with a quiz',
         actionLabel: 'Start Quick Quiz',
-        done: hasQuizOrExam,
         onAction: () => openStudioToTab('quiz'),
       },
-    ];
+    };
+
+    return evaluated.items.map((item) => ({
+      id: item.id,
+      title: stepConfigs[item.id].title,
+      description: item.subtitle,
+      actionLabel: stepConfigs[item.id].actionLabel,
+      done: item.done,
+      onAction: stepConfigs[item.id].onAction,
+    }));
   }, [
     workspace.notes.length,
     workspace.flashcards,
-    workspace.quizAttempts.length,
-    workspace.studyLogs,
+    sessionProgress,
     handleSwitchView,
     openStudioToTab,
   ]);
@@ -1175,9 +1174,15 @@ export function WorkspaceShell({
       isDrawer={!isDesktop}
       requestedTab={requestedStudioTab}
       onCloseDrawer={!isDesktop ? () => setRightOpen(false) : undefined}
-      onInsertBlock={handleInsertBlockToActiveNote}
+      onInsertBlock={(block) => {
+        setSessionProgress((p) => (p.usedAi ? p : { ...p, usedAi: true }));
+        handleInsertBlockToActiveNote(block);
+      }}
       onAddFlashcards={handleAddFlashcards}
-      onUpdateFlashcard={handleUpdateFlashcard}
+      onUpdateFlashcard={(card) => {
+        setSessionProgress((p) => (p.reviewedCard ? p : { ...p, reviewedCard: true }));
+        handleUpdateFlashcard(card);
+      }}
       onRecordQuizAttempt={handleRecordQuizAttempt}
       onHighlightConcept={handleHighlightConcept}
       onNotify={notify}
@@ -1261,6 +1266,7 @@ export function WorkspaceShell({
         completedChecklistCount={completedChecklistCount}
         totalChecklistCount={studyCoachSteps.length}
         coachOpen={coachOpen}
+        focusTimer={focusTimer}
         onGoBack={goBack}
         onGoForward={goForward}
         onGoHome={onBackToHero}
@@ -1316,22 +1322,6 @@ export function WorkspaceShell({
 
         {/* Center Canvas (Rich Editor or Mastery Suite View with Smooth Transitions) */}
         <main className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
-          {showQuickStartBar && !zenMode && activeView === 'editor' && (
-            <QuickStartActionStrip
-              onDismiss={() => {
-                setShowQuickStartBar(false);
-                try {
-                  localStorage.setItem('be_quick_start_hidden', '1');
-                } catch {
-                  // ignore
-                }
-              }}
-              onSelectView={handleSwitchView}
-              onOpenCapture={() => setCaptureModal({ open: true, tab: 'scan' })}
-              onOpenStarterPacks={() => setStarterPacksOpen(true)}
-            />
-          )}
-
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={activeView}
@@ -1359,7 +1349,10 @@ export function WorkspaceShell({
                   onMoveNoteToSubject={activeNote ? handleMoveActiveNote : undefined}
                   onOpenExport={handleOpenExport}
                   onImportFileNote={handleSaveGeneratedNote}
-                  onUpdateNote={handleUpdateNote}
+                  onUpdateNote={(updated) => {
+                    setSessionProgress((p) => (p.editedNote ? p : { ...p, editedNote: true }));
+                    handleUpdateNote(updated);
+                  }}
                   onAddFlashcard={handleAddSingleFlashcard}
                   onOpenCaptureModal={handleOpenCaptureTab}
                   onNotify={notify}
@@ -1507,6 +1500,7 @@ export function WorkspaceShell({
       <FocusSoundboardModal
         open={focusModalOpen}
         onClose={() => setFocusModalOpen(false)}
+        onTimerStateChange={setFocusTimer}
         onPomodoroComplete={(mins) => {
           handleAwardXp(35, 'pomodoro', activeSubject?.id || 'general', mins);
           notify(`Completed ${mins}-minute focus block! +35 XP earned.`);

@@ -162,27 +162,47 @@ export const LeftSidebar = memo(function LeftSidebar({
     setEditingItem(null);
   };
 
-  const masteryNav: Array<{
-    id: CenterViewMode;
-    label: string;
-    icon: typeof Brain;
-    meta?: string;
+  const masteryGroups: Array<{
+    title: string;
+    items: Array<{
+      id: CenterViewMode;
+      label: string;
+      hint: string;
+      icon: typeof Brain;
+      meta?: string;
+    }>;
   }> = [
-    { id: 'editor', label: 'My Notes', icon: BookOpen },
-    { id: 'problem-solver', label: 'Problem Solver', icon: Calculator },
-    { id: 'research', label: 'Research & Fact-Check', icon: Globe },
     {
-      id: 'weak-spots',
-      label: 'Study Planner',
-      icon: Target,
-      meta: weakSpotCount > 0 ? `${weakSpotCount} due` : undefined,
+      title: 'Write & Solve',
+      items: [
+        { id: 'editor', label: 'My Notes', hint: 'Write notes, math, tables & split PDFs', icon: BookOpen },
+        { id: 'problem-solver', label: 'Problem Solver', hint: 'Step-by-step math, science & code hints', icon: Calculator },
+        { id: 'research', label: 'Research & Fact-Check', hint: 'Verify claims with live web sources', icon: Globe },
+      ],
     },
-    { id: 'cheat-sheet', label: '1-Page Cheat Sheet', icon: FileSpreadsheet },
-    { id: 'feynman', label: 'Teach to Learn', icon: Brain },
-    { id: 'exam-simulator', label: 'Mock Exam', icon: GraduationCap },
-    { id: 'vault', label: 'Formula Vault', icon: Library },
-    { id: 'rubric-checker', label: 'Essay Grader', icon: ClipboardCheck },
-    { id: 'analytics', label: 'My Progress', icon: TrendingUp, meta: `${xp} XP` },
+    {
+      title: 'Memorize & Test',
+      items: [
+        { id: 'feynman', label: 'Teach to Learn', hint: 'Explain in plain words to find gaps', icon: Brain },
+        { id: 'exam-simulator', label: 'Mock Exam', hint: 'Timed test with partial-credit grading', icon: GraduationCap },
+        { id: 'cheat-sheet', label: '1-Page Cheat Sheet', hint: 'Printable high-yield exam cram sheet', icon: FileSpreadsheet },
+      ],
+    },
+    {
+      title: 'Plan & Track',
+      items: [
+        {
+          id: 'weak-spots',
+          label: 'Study Planner',
+          hint: 'Adaptive daily countdown & weak spots',
+          icon: Target,
+          meta: weakSpotCount > 0 ? `${weakSpotCount} due` : undefined,
+        },
+        { id: 'vault', label: 'Formula Vault', hint: 'Auto-collected equations, code & dates', icon: Library },
+        { id: 'rubric-checker', label: 'Essay Grader', hint: 'Check drafts against teacher rubrics', icon: ClipboardCheck },
+        { id: 'analytics', label: 'My Progress', hint: 'Streak, mastery rings & study heatmap', icon: TrendingUp, meta: `${xp} XP` },
+      ],
+    },
   ];
 
   return (
@@ -250,7 +270,7 @@ export const LeftSidebar = memo(function LeftSidebar({
               onCreateNote(activeSubjectId);
               onCloseDrawer?.();
             }}
-            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-[#3F9E14] hover:bg-[#348710] dark:bg-[#80FF3B] dark:hover:bg-[#96ff5d] text-white dark:text-zinc-950 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-[#3F9E14] hover:bg-[#348710] dark:bg-[#80FF3B] dark:hover:bg-[#96ff5d] text-white dark:text-zinc-950 text-[11px] font-semibold transition-all duration-150 active:scale-[0.98] cursor-pointer whitespace-nowrap"
           >
             <FilePlus2 className="w-3.5 h-3.5 shrink-0" />
             <span>New Note</span>
@@ -261,7 +281,7 @@ export const LeftSidebar = memo(function LeftSidebar({
               onOpenImportModal();
               onCloseDrawer?.();
             }}
-            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#222C3E] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1B2536] text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#222C3E] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1B2536] text-[11px] font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer whitespace-nowrap"
           >
             <Upload className="w-3.5 h-3.5 shrink-0" />
             <span>Scan / Audio</span>
@@ -282,48 +302,55 @@ export const LeftSidebar = memo(function LeftSidebar({
       </div>
 
       {/* Scrollable Tree & Hubs */}
-      <div className="flex-1 overflow-y-auto overscroll-contain px-2 py-2.5 space-y-4">
-        {/* Mastery Tools Navigation */}
-        <div className="space-y-0.5">
-          <div className="px-2 pb-0.5 flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            <span>Workspace</span>
-            <span className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
-              {streakDays}d streak
-            </span>
-          </div>
-          {masteryNav.map((item) => {
-            const Icon = item.icon;
-            const active = activeView === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  onSwitchView(item.id);
-                  onCloseDrawer?.();
-                }}
-                className={`w-full flex items-center justify-between gap-2 px-2 py-1 rounded-lg text-xs transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-white dark:bg-[#182233] text-slate-950 dark:text-white font-semibold border border-[#DCE3EC] dark:border-[#263348]'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-[#141C29]'
-                }`}
-              >
-                <span className="flex items-center gap-2 truncate">
-                  <Icon
-                    className={`w-3.5 h-3.5 shrink-0 ${
-                      active ? 'text-[#3F9E14] dark:text-[#80FF3B]' : 'text-slate-400'
-                    }`}
-                  />
-                  <span className="truncate">{item.label}</span>
-                </span>
-                {item.meta && (
-                  <span className="font-mono-tabular text-[10px] text-slate-500 dark:text-slate-400 shrink-0">
-                    {item.meta}
+      <div className="flex-1 overflow-y-auto overscroll-contain px-2 py-2.5 space-y-3.5">
+        {/* Grouped Study Tools Navigation */}
+        <div className="space-y-3">
+          {masteryGroups.map((group, gIdx) => (
+            <div key={group.title} className="space-y-0.5">
+              <div className="px-2 pb-0.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                <span>{group.title}</span>
+                {gIdx === 0 && (
+                  <span className="font-mono-tabular normal-case tracking-normal text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    {streakDays}d streak
                   </span>
                 )}
-              </button>
-            );
-          })}
+              </div>
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const active = activeView === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    title={item.hint}
+                    onClick={() => {
+                      onSwitchView(item.id);
+                      onCloseDrawer?.();
+                    }}
+                    className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-xs transition-all duration-150 cursor-pointer active:scale-[0.99] ${
+                      active
+                        ? 'bg-white dark:bg-[#182233] text-slate-950 dark:text-white font-semibold border border-[#DCE3EC] dark:border-[#263348] shadow-2xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-[#141C29] hover:text-slate-950 dark:hover:text-white border border-transparent'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 truncate">
+                      <Icon
+                        className={`w-3.5 h-3.5 shrink-0 transition-colors ${
+                          active ? 'text-[#3F9E14] dark:text-[#80FF3B]' : 'text-slate-400'
+                        }`}
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {item.meta && (
+                      <span className="font-mono-tabular text-[10px] text-slate-500 dark:text-slate-400 shrink-0">
+                        {item.meta}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </div>
 
         {/* Exam Countdown Tracker */}

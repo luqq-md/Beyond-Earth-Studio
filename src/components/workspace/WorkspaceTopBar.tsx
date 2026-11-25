@@ -22,6 +22,8 @@ import {
   Timer,
 } from 'lucide-react';
 import type { CenterViewMode, Note, Subject } from '../../types/workspace';
+import { formatTimerClock } from '../../utils/workspaceHelpers';
+import type { FocusTimerSnapshot } from './FocusSoundboardModal';
 
 interface WorkspaceTopBarProps {
   subjects: Subject[];
@@ -41,6 +43,7 @@ interface WorkspaceTopBarProps {
   completedChecklistCount: number;
   totalChecklistCount: number;
   coachOpen: boolean;
+  focusTimer?: FocusTimerSnapshot;
   onGoBack: () => void;
   onGoForward: () => void;
   onGoHome: () => void;
@@ -76,6 +79,7 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
   completedChecklistCount,
   totalChecklistCount,
   coachOpen,
+  focusTimer,
   onGoBack,
   onGoForward,
   onGoHome,
@@ -326,56 +330,21 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
         <button
           type="button"
           onClick={onOpenFocus}
-          title="Pomodoro timer & ambient sounds"
-          className="hidden lg:inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#172030] transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
-        >
-          <Timer className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B]" />
-          <span>Focus</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenExport}
-          title="Export notes, flashcards, or share link"
-          className="hidden lg:inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#172030] transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
-        >
-          <Download className="w-3.5 h-3.5" />
-          <span>Export</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenTour}
-          title="Open beginner welcome tour"
-          aria-label="Open beginner welcome tour"
-          className="hidden xl:inline-flex p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#172030] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
-        >
-          <Compass className="w-3.5 h-3.5" />
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenShortcuts}
-          title="Keyboard shortcuts (?)"
-          aria-label="Open keyboard shortcuts guide"
-          className="hidden xl:inline-flex p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#172030] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
-        >
-          <Keyboard className="w-3.5 h-3.5" />
-        </button>
-
-        <button
-          type="button"
-          onClick={onToggleZen}
-          title="Toggle Distraction-Free Zen Mode (⌘\)"
-          aria-label="Toggle Zen Mode"
-          className={`hidden xl:inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
-            zenMode
-              ? 'bg-slate-900 dark:bg-[#80FF3B] text-white dark:text-zinc-950'
-              : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#172030]'
+          title={
+            focusTimer?.running
+              ? `Focus timer running (${formatTimerClock(focusTimer.secondsLeft)}) — click to open controls`
+              : 'Pomodoro timer & ambient sounds'
+          }
+          className={`inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+            focusTimer?.running
+              ? 'bg-[#EEF6EA] dark:bg-[#142516] text-[#2E7D10] dark:text-[#80FF3B] font-semibold'
+              : 'hidden lg:inline-flex text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#172030]'
           }`}
         >
-          {zenMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-          <span>{zenMode ? 'Exit Zen' : 'Zen'}</span>
+          <Timer className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B]" />
+          <span className={focusTimer?.running ? 'font-mono-tabular' : ''}>
+            {focusTimer?.running ? formatTimerClock(focusTimer.secondsLeft) : 'Focus'}
+          </span>
         </button>
 
         <button
@@ -388,8 +357,8 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
           {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
         </button>
 
-        {/* Responsive "More Tools" Overflow Menu (Cleanly houses secondary tools below xl) */}
-        <div className="relative xl:hidden" ref={moreMenuRef}>
+        {/* Clean "More Tools" Menu (Export, Zen Mode, Welcome Guide, Shortcuts — always accessible without crowding top bar) */}
+        <div className="relative" ref={moreMenuRef}>
           <button
             type="button"
             onClick={() => {
@@ -398,7 +367,7 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
             }}
             aria-expanded={moreMenuOpen}
             aria-label="More workspace tools"
-            title="More tools (Search, Next Steps, Focus, Export, Theme, Zen)"
+            title="Export, Zen Mode, Welcome Guide & Shortcuts"
             className={`p-1.5 rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
               moreMenuOpen
                 ? 'bg-slate-100 dark:bg-[#172030] text-slate-950 dark:text-white'
@@ -503,7 +472,7 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
                   setMoreMenuOpen(false);
                   onOpenExport();
                 }}
-                className="lg:hidden w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#182233] cursor-pointer"
+                className="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#182233] cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5 text-slate-400" />
                 <span>Export &amp; Share Link</span>

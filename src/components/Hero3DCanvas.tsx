@@ -96,6 +96,7 @@ export function Hero3DCanvas({
         antialias: !isSoftwareGl,
         powerPreference: 'high-performance',
         alpha: false,
+        preserveDrawingBuffer: isSoftwareGl,
       });
     } catch {
       setWebglUnavailable(true);
@@ -364,7 +365,9 @@ export function Hero3DCanvas({
       // Slightly pull back on narrow portrait viewports so mascot & headline never collide
       const portraitShift = w < 768 ? 1.55 : 0;
       camera.position.z = baseCamZ + portraitShift;
-      characterAnchor.position.x = w < 768 ? 0 : mascotShiftX;
+      const shiftX = w < 768 ? 0 : mascotShiftX;
+      characterAnchor.position.x = shiftX;
+      characterAnchor.position.y = getHillHeightAt(shiftX, 0.15);
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
@@ -517,9 +520,17 @@ export function Hero3DCanvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [characterSource.type === 'spline']);
 
-  // Trigger hot-swap whenever characterSource changes (without recreating WebGL context)
+  // Track serialized source identity so equivalent props never tear down and rebuild the 3D mascot
+  const lastSourceKeyRef = useRef<string>(
+    `${characterSource.type}:${'url' in characterSource ? characterSource.url : ''}`,
+  );
+
+  // Trigger hot-swap only when characterSource meaningfully changes (without recreating WebGL context)
   useEffect(() => {
     if (characterSource.type === 'spline') return;
+    const nextKey = `${characterSource.type}:${'url' in characterSource ? characterSource.url : ''}`;
+    if (nextKey === lastSourceKeyRef.current) return;
+    lastSourceKeyRef.current = nextKey;
     swapCharacterRef.current?.(characterSource);
   }, [characterSource]);
 
