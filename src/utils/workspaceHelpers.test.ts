@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {
   computeQuizProgress,
   cycleListIndex,
+  estimateTextareaRows,
   evaluateSessionChecklist,
   filterSlashCommands,
   formatTimerClock,
+  pickNextActiveNoteId,
 } from './workspaceHelpers';
 import {
   decodeSharedBundle,
@@ -81,6 +83,24 @@ describe('workspaceHelpers', () => {
     assert.equal(active.completed, 3);
     assert.equal(active.items[0].done, true);
     assert.equal(active.items[2].done, false);
+  });
+
+  it('estimateTextareaRows accounts for newlines and long wrapped lines', () => {
+    assert.equal(estimateTextareaRows('', 72, 2), 2);
+    assert.equal(estimateTextareaRows('a\nb\nc\nd', 72, 2), 4);
+    assert.equal(estimateTextareaRows('x'.repeat(150), 72, 2), 3);
+    assert.equal(estimateTextareaRows('a\n'.repeat(40), 72, 2, 12), 12);
+  });
+
+  it('pickNextActiveNoteId prefers another note in the same subject before falling back', () => {
+    const notes = [
+      { id: 'n1', subjectId: 'math' },
+      { id: 'n2', subjectId: 'cs' },
+      { id: 'n3', subjectId: 'cs' },
+    ];
+    assert.equal(pickNextActiveNoteId(notes, 'n2', 'cs'), 'n3');
+    assert.equal(pickNextActiveNoteId(notes, 'n1', 'math'), 'n2');
+    assert.equal(pickNextActiveNoteId([{ id: 'only', subjectId: 'cs' }], 'only', 'cs'), '');
   });
 });
 

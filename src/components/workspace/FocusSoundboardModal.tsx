@@ -12,13 +12,20 @@ import {
   Printer,
   RotateCcw,
   Share2,
+  Sparkles,
   Timer,
+  Vibrate,
   Volume2,
   Wind,
   X,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { ambientAudio, AmbientTrackId } from '../../services/ambientAudio';
+import {
+  STUDY_ATMOSPHERES,
+  type StudyAtmosphereId,
+} from '../../services/atmosphere';
+import { haptics } from '../../services/haptics';
 import {
   encodeSharedBundle,
   exportFlashcardsToAnkiCsv,
@@ -38,6 +45,10 @@ interface FocusSoundboardModalProps {
   onClose: () => void;
   onPomodoroComplete: (minutes: number) => void;
   onTimerStateChange?: (state: FocusTimerSnapshot) => void;
+  atmosphere?: StudyAtmosphereId;
+  onChangeAtmosphere?: (id: StudyAtmosphereId) => void;
+  hapticsEnabled?: boolean;
+  onToggleHaptics?: () => void;
 }
 
 const TRACKS: Array<{ id: AmbientTrackId; label: string; icon: typeof CloudRain }> = [
@@ -52,6 +63,10 @@ export function FocusSoundboardModal({
   onClose,
   onPomodoroComplete,
   onTimerStateChange,
+  atmosphere = 'alpine',
+  onChangeAtmosphere,
+  hapticsEnabled = true,
+  onToggleHaptics,
 }: FocusSoundboardModalProps) {
   const [preset, setPreset] = useState<'25-5' | '50-10'>('25-5');
   const [phase, setPhase] = useState<'focus' | 'break'>('focus');
@@ -97,6 +112,7 @@ export function FocusSoundboardModal({
   }, [running, phase, preset, onPomodoroComplete]);
 
   const switchPreset = (p: '25-5' | '50-10') => {
+    haptics.soft();
     setPreset(p);
     setPhase('focus');
     setRunning(false);
@@ -117,7 +133,7 @@ export function FocusSoundboardModal({
       role="dialog"
       aria-modal="true"
       aria-label="Focus Suite and Ambient Soundboard"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55"
       onClick={onClose}
     >
       <motion.div
@@ -131,12 +147,16 @@ export function FocusSoundboardModal({
           <div className="flex items-center gap-2">
             <Timer className="w-4 h-4 text-[#3F9E14] dark:text-[#80FF3B]" />
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-              Focus Suite &amp; Soundboard
+              Focus &amp; Study Environment
             </h2>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              haptics.soft();
+              onClose();
+            }}
+            aria-label="Close focus suite"
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -145,21 +165,33 @@ export function FocusSoundboardModal({
 
         {/* Pomodoro Timer */}
         <div className="p-4 rounded-xl bg-[#F6F8FB] dark:bg-[#0B1018] border border-[#DCE3EC] dark:border-[#1E2738] text-center space-y-3">
-          <div className="flex items-center justify-center gap-2">
-            {(['25-5', '50-10'] as const).map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => switchPreset(p)}
-                className={`px-3 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
-                  preset === p
-                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-950'
-                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                {p === '25-5' ? '25 / 5 Classic' : '50 / 10 Deep Work'}
-              </button>
-            ))}
+          <div className="inline-flex items-center justify-center gap-1 p-1 rounded-lg bg-white dark:bg-[#131B29] border border-[#E2E8F2] dark:border-[#202B3F]">
+            {(['25-5', '50-10'] as const).map((p) => {
+              const active = preset === p;
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => switchPreset(p)}
+                  className={`relative px-3 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                    active
+                      ? 'text-white dark:text-slate-950 font-semibold'
+                      : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="focus-preset-pill"
+                      transition={{ type: 'spring', stiffness: 480, damping: 36 }}
+                      className="absolute inset-0 rounded-md bg-slate-900 dark:bg-white shadow-2xs"
+                    />
+                  )}
+                  <span className="relative z-10">
+                    {p === '25-5' ? '25 / 5 Classic' : '50 / 10 Deep Work'}
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
           <div className="font-mono-tabular text-5xl font-semibold tracking-tight text-slate-900 dark:text-white">
@@ -172,8 +204,11 @@ export function FocusSoundboardModal({
           <div className="flex items-center justify-center gap-2 pt-1">
             <button
               type="button"
-              onClick={() => setRunning((r) => !r)}
-              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-[#3F9E14] dark:bg-[#80FF3B] text-white dark:text-zinc-950 text-xs font-semibold cursor-pointer"
+              onClick={() => {
+                haptics.action();
+                setRunning((r) => !r);
+              }}
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-[#3F9E14] hover:bg-[#348710] dark:bg-[#80FF3B] dark:hover:bg-[#95ff5c] text-white dark:text-zinc-950 text-xs font-semibold active:scale-95 transition-all cursor-pointer"
             >
               {running ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
               <span>{running ? 'Pause' : 'Start Focus'}</span>
@@ -181,7 +216,7 @@ export function FocusSoundboardModal({
             <button
               type="button"
               onClick={() => switchPreset(preset)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#DCE3EC] dark:border-[#243044] text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#DCE3EC] dark:border-[#243044] text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-[#161F2E] active:scale-95 transition-all cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Reset</span>
@@ -234,6 +269,95 @@ export function FocusSoundboardModal({
             })}
           </div>
         </div>
+
+        {/* Curated Study Environment Atmosphere Picker */}
+        {onChangeAtmosphere && (
+          <div className="pt-4 border-t border-[#E6ECF4] dark:border-[#1E2738] space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                <Sparkles className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B]" />
+                <span>Study Environment</span>
+              </span>
+              <span className="text-[11px] text-slate-400">Ambient backdrop</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {STUDY_ATMOSPHERES.map((presetItem) => {
+                const active = atmosphere === presetItem.id;
+                return (
+                  <button
+                    key={presetItem.id}
+                    type="button"
+                    onClick={() => {
+                      haptics.toggle();
+                      onChangeAtmosphere(presetItem.id);
+                    }}
+                    className={`group text-left p-2.5 rounded-xl border transition-all active:scale-[0.98] cursor-pointer ${
+                      active
+                        ? 'border-[#3F9E14] dark:border-[#80FF3B] bg-[#F2FBF0] dark:bg-[#122416]'
+                        : 'border-[#DCE3EC] dark:border-[#222C3E] bg-[#FAFBFD] dark:bg-[#0D131C] hover:border-slate-300 dark:hover:border-slate-600'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span
+                        aria-hidden="true"
+                        className="w-5 h-5 rounded-md border border-black/10 dark:border-white/15 shrink-0 block dark:hidden"
+                        style={{ background: presetItem.swatchLight }}
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="w-5 h-5 rounded-md border border-white/15 shrink-0 hidden dark:block"
+                        style={{ background: presetItem.swatchDark }}
+                      />
+                      {active && (
+                        <Check className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B] shrink-0" />
+                      )}
+                    </div>
+                    <div className="text-xs font-semibold text-slate-900 dark:text-white leading-tight">
+                      {presetItem.name}
+                    </div>
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5 line-clamp-1">
+                      {presetItem.subtitle}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Tactile Haptic Feedback Preference */}
+        {onToggleHaptics && (
+          <div className="pt-3.5 border-t border-[#E6ECF4] dark:border-[#1E2738] flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <Vibrate className="w-4 h-4 text-[#3F9E14] dark:text-[#80FF3B] shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                  Subtle Haptic Feedback
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Gentle vibration pulses on supported touch devices
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={hapticsEnabled}
+              aria-label="Toggle subtle haptic feedback"
+              onClick={onToggleHaptics}
+              className={`w-9 h-5 rounded-full transition-colors p-0.5 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+                hapticsEnabled ? 'bg-[#3F9E14] dark:bg-[#80FF3B]' : 'bg-slate-300 dark:bg-slate-700'
+              }`}
+            >
+              <span
+                className={`block w-4 h-4 rounded-full bg-white dark:bg-zinc-950 transition-transform ${
+                  hapticsEnabled ? 'translate-x-4' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+        )}
       </motion.div>
     </div>
   );
@@ -256,7 +380,23 @@ export function ExportShareModal({
 }: ExportShareModalProps) {
   const [copied, setCopied] = useState(false);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open || !activeNote) return null;
+
+  const displayTitle = activeNote.title.trim() || 'Untitled Note';
+  const safeFileSlug =
+    displayTitle
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'study-note';
 
   const downloadFile = (content: string, filename: string, mime: string) => {
     const blob = new Blob([content], { type: mime });
@@ -296,14 +436,15 @@ export function ExportShareModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+            aria-label="Close export modal"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Exporting <span className="font-medium text-slate-800 dark:text-slate-200">{activeNote.title}</span> and{' '}
+          Exporting <span className="font-medium text-slate-800 dark:text-slate-200">{displayTitle}</span> and{' '}
           <span className="font-mono-tabular">{subjectFlashcards.length}</span> subject flashcards.
         </p>
 
@@ -334,7 +475,7 @@ export function ExportShareModal({
             onClick={() =>
               downloadFile(
                 exportNoteToMarkdown(activeNote),
-                `${activeNote.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.md`,
+                `${safeFileSlug}.md`,
                 'text/markdown;charset=utf-8',
               )
             }

@@ -129,3 +129,42 @@ export function evaluateSessionChecklist(
   const completed = items.filter((item) => item.done).length;
   return { completed, total: items.length, items };
 }
+
+/**
+ * Estimates visible textarea rows accounting for both explicit newlines and
+ * soft-wrapped line lengths so multi-paragraph blocks expand without cramped scrollbars.
+ */
+export function estimateTextareaRows(
+  text: string,
+  charsPerLine = 72,
+  minRows = 2,
+  maxRows = 18,
+): number {
+  if (!text) return minRows;
+  const safeWidth = Math.max(20, charsPerLine);
+  const lines = text.split('\n');
+  let totalRows = 0;
+  for (const line of lines) {
+    totalRows += Math.max(1, Math.ceil(line.length / safeWidth));
+  }
+  return Math.min(maxRows, Math.max(minRows, totalRows));
+}
+
+/**
+ * Selects the best next active note ID after deleting a note:
+ * prefers another note in the same subject before falling back to any other note.
+ */
+export function pickNextActiveNoteId(
+  notes: ReadonlyArray<{ id: string; subjectId: string }>,
+  deletedNoteId: string,
+  preferredSubjectId: string | null | undefined,
+): string {
+  const remaining = notes.filter((n) => n.id !== deletedNoteId);
+  if (remaining.length === 0) return '';
+  if (preferredSubjectId) {
+    const sameSubject = remaining.find((n) => n.subjectId === preferredSubjectId);
+    if (sameSubject) return sameSubject.id;
+  }
+  return remaining[0].id;
+}
+

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { SUBJECT_STARTER_PACKS, SubjectStarterPack } from '../data/starterPacks';
+import { haptics } from '../services/haptics';
 import type { CharacterSource } from '../types/hero';
 import type { CenterViewMode } from '../types/workspace';
 import { Hero3DCanvas } from './Hero3DCanvas';
@@ -104,6 +105,16 @@ const DEMO_EXPLAIN_ACTIONS = {
 export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [previewTab, setPreviewTab] = useState<PreviewTabId>('notes');
+
+  // Keep the light-themed landing page legible even if the user switched /workspace to Dark Mode
+  useEffect(() => {
+    const root = document.documentElement;
+    const hadDark = root.classList.contains('dark');
+    if (hadDark) root.classList.remove('dark');
+    return () => {
+      if (hadDark) root.classList.add('dark');
+    };
+  }, []);
 
   // Interactive Demo 1: Smart Notes highlight-to-explain
   const [explainAction, setExplainAction] = useState<keyof typeof DEMO_EXPLAIN_ACTIONS>('simple');
@@ -275,7 +286,10 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
             <div className="flex flex-wrap items-center gap-4 pt-1">
               <button
                 type="button"
-                onClick={() => onLaunchWorkspace()}
+                onClick={() => {
+                  haptics.action();
+                  onLaunchWorkspace();
+                }}
                 className="group inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#80FF3B] hover:bg-[#95ff5c] text-zinc-950 text-sm font-bold shadow-lg shadow-slate-950/25 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 cursor-pointer whitespace-nowrap"
               >
                 <span>Start Studying Free</span>
@@ -345,7 +359,10 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => setPreviewTab(tab.id)}
+                  onClick={() => {
+                    haptics.tap();
+                    setPreviewTab(tab.id);
+                  }}
                   className={`relative px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active ? 'text-white' : 'text-slate-600 hover:text-slate-950'
                   }`}
@@ -465,6 +482,7 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
                           key={prob.id}
                           type="button"
                           onClick={() => {
+                            haptics.soft();
                             setSolverId(prob.id as 'calc' | 'physics');
                             setRevealedSteps(1);
                           }}
@@ -941,9 +959,10 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
             <button
               key={pack.id}
               type="button"
-              onClick={() =>
-                onLaunchWorkspace({ initialView: 'editor', starterPackId: pack.id })
-              }
+              onClick={() => {
+                haptics.action();
+                onLaunchWorkspace({ initialView: 'editor', starterPackId: pack.id });
+              }}
               className="group text-left p-5 rounded-2xl bg-white border border-[#DCE3EC] hover:border-[#3F9E14] hover:-translate-y-0.5 hover:shadow-md hover:shadow-slate-900/5 active:translate-y-0 transition-all duration-150 flex flex-col justify-between gap-4 cursor-pointer"
             >
               <div className="space-y-2.5">

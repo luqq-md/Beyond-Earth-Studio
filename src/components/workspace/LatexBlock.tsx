@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { memo, useMemo, type ReactNode } from 'react';
 import katex from 'katex';
 
 interface LatexBlockProps {
@@ -7,7 +7,11 @@ interface LatexBlockProps {
   className?: string;
 }
 
-export function LatexBlock({ expression, displayMode = true, className = '' }: LatexBlockProps) {
+export const LatexBlock = memo(function LatexBlock({
+  expression,
+  displayMode = true,
+  className = '',
+}: LatexBlockProps) {
   const html = useMemo(() => {
     try {
       return katex.renderToString(expression || '\\text{Enter LaTeX...}', {
@@ -32,7 +36,7 @@ export function LatexBlock({ expression, displayMode = true, className = '' }: L
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );
-}
+});
 
 interface RichMathTextProps {
   text: string;
@@ -42,13 +46,25 @@ interface RichMathTextProps {
 
 type Segment =
   | { kind: 'text'; value: string }
-  | { kind: 'inline-math'; value: string }
-  | { kind: 'block-math'; value: string }
+  | { kind: 'inline-math'; value: string; html: string | null }
+  | { kind: 'block-math'; value: string; html: string | null }
   | { kind: 'cloze'; value: string };
+
+function renderKatexSafe(expr: string, displayMode: boolean): string | null {
+  try {
+    return katex.renderToString(expr, {
+      displayMode,
+      throwOnError: false,
+      strict: false,
+    });
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Tokenizes prose containing $$display math$$, $inline math$ (avoiding bare currency like $50),
- * and Anki-style cloze markers {{c1::answer}}.
+ * and Anki-style cloze markers {{c1::answer}}, pre-rendering KaTeX HTML once per text change.
  */
 function tokenizeRichMath(input: string): Segment[] {
   const segments: Segment[] = [];
@@ -62,11 +78,13 @@ function tokenizeRichMath(input: string): Segment[] {
       segments.push({ kind: 'text', value: input.slice(lastIndex, match.index) });
     }
     if (match[1] !== undefined) {
-      segments.push({ kind: 'block-math', value: match[1].trim() });
+      const value = match[1].trim();
+      segments.push({ kind: 'block-math', value, html: renderKatexSafe(value, true) });
     } else if (match[2] !== undefined) {
       segments.push({ kind: 'cloze', value: match[2].trim() });
     } else if (match[3] !== undefined) {
-      segments.push({ kind: 'inline-math', value: match[3].trim() });
+      const value = match[3].trim();
+      segments.push({ kind: 'inline-math', value, html: renderKatexSafe(value, false) });
     }
     lastIndex = regex.lastIndex;
   }
@@ -76,18 +94,6 @@ function tokenizeRichMath(input: string): Segment[] {
   }
 
   return segments;
-}
-
-function renderKatexSafe(expr: string, displayMode: boolean): string | null {
-  try {
-    return katex.renderToString(expr, {
-      displayMode,
-      throwOnError: false,
-      strict: false,
-    });
-  } catch {
-    return null;
-  }
 }
 
 function renderInlineMarkdown(text: string): ReactNode[] {
@@ -103,7 +109,7 @@ function renderInlineMarkdown(text: string): ReactNode[] {
     }
     if (m[1] !== undefined) {
       nodes.push(
-        <strong key={`b-${k++}`} className="font-semibold text-slate-900 dark:text-white">
+        <strong key={`b-${k++}`} className="font-semibold">
           {m[1]}
         </strong>,
       );
@@ -132,7 +138,11 @@ function renderInlineMarkdown(text: string): ReactNode[] {
   return nodes;
 }
 
-export function RichMathText({ text, clozeMode = 'plain', className = '' }: RichMathTextProps) {
+export const RichMathText = memo(function RichMathText({
+  text,
+  clozeMode = 'plain',
+  className = '',
+}: RichMathTextProps) {
   const segments = useMemo(() => tokenizeRichMath(text || ''), [text]);
 
   return (
@@ -164,21 +174,19 @@ export function RichMathText({ text, clozeMode = 'plain', className = '' }: Rich
           }
           return <span key={idx}>{seg.value}</span>;
         }
-        const displayMode = seg.kind === 'block-math';
-        const html = renderKatexSafe(seg.value, displayMode);
-        if (!html) {
+        if (!seg.html) {
           return (
             <code key={idx} className="font-mono text-[0.9em]">
               {seg.value}
             </code>
           );
         }
-        if (displayMode) {
+        if (seg.kind === 'block-math') {
           return (
             <span
               key={idx}
               className="block overflow-x-auto my-1.5"
-              dangerouslySetInnerHTML={{ __html: html }}
+              dangerouslySetInnerHTML={{ __html: seg.html }}
             />
           );
         }
@@ -186,10 +194,10 @@ export function RichMathText({ text, clozeMode = 'plain', className = '' }: Rich
           <span
             key={idx}
             className="inline-block align-middle mx-0.5"
-            dangerouslySetInnerHTML={{ __html: html }}
+            dangerouslySetInnerHTML={{ __html: seg.html }}
           />
         );
       })}
     </span>
   );
-}
+});

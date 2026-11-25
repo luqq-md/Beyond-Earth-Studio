@@ -248,8 +248,9 @@ export function ProblemSolverView({
             <input
               value={subjectHint}
               onChange={(e) => setSubjectHint(e.target.value)}
+              aria-label="Subject hint"
               placeholder="Subject (e.g. Calculus)"
-              className="px-2.5 py-1 rounded-md bg-white dark:bg-[#0D131D] border border-[#DCE3EC] dark:border-[#243044] text-xs text-slate-700 dark:text-slate-200 w-44"
+              className="px-2.5 py-1 rounded-md bg-white dark:bg-[#0D131D] border border-[#DCE3EC] dark:border-[#243044] text-xs text-slate-700 dark:text-slate-200 w-full sm:w-64 focus:outline-none focus:border-[#3F9E14] dark:focus:border-[#80FF3B]"
             />
           </div>
 

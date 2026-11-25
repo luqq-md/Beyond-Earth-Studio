@@ -42,8 +42,13 @@ import {
 } from 'lucide-react';
 import { NOTE_TEMPLATES, type NoteTemplate } from '../../data/noteTemplates';
 import { aiClient } from '../../services/aiClient';
+import { haptics } from '../../services/haptics';
 import { exportNoteToMarkdown } from '../../services/workspaceStorage';
-import { cycleListIndex, filterSlashCommands } from '../../utils/workspaceHelpers';
+import {
+  cycleListIndex,
+  estimateTextareaRows,
+  filterSlashCommands,
+} from '../../utils/workspaceHelpers';
 import { LatexBlock, RichMathText } from './LatexBlock';
 import { NotePageTabsBar } from './NotePageTabsBar';
 import type { BlockType, Flashcard, Note, NoteBlock, Subject } from '../../types/workspace';
@@ -247,7 +252,30 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
 
   const blockRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
+  const selectionBarRef = useRef<HTMLDivElement | null>(null);
   const sessionBlobUrlsRef = useRef<Set<string>>(new Set());
+
+  // Auto-dismiss floating highlight toolbar on Escape, outside click, or scroll
+  useEffect(() => {
+    if (!selectionState) return;
+    const onOutside = (e: MouseEvent) => {
+      if (selectionBarRef.current && !selectionBarRef.current.contains(e.target as Node)) {
+        setSelectionState(null);
+      }
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectionState(null);
+    };
+    const onScroll = () => setSelectionState(null);
+    window.addEventListener('mousedown', onOutside);
+    window.addEventListener('keydown', onEsc);
+    window.addEventListener('scroll', onScroll, true);
+    return () => {
+      window.removeEventListener('mousedown', onOutside);
+      window.removeEventListener('keydown', onEsc);
+      window.removeEventListener('scroll', onScroll, true);
+    };
+  }, [selectionState]);
 
   // Close Page Options menu on outside click / Escape
   useEffect(() => {
@@ -798,7 +826,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
         if (e.currentTarget === e.target) setFileDropActive(false);
       }}
       onDrop={(e) => void handleFileDrop(e)}
-      className="relative flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-white dark:bg-[#0E141E]"
+      className="relative flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-white/80 dark:bg-[#0E141E]/84"
     >
       {/* Drag-and-Drop File Import Overlay */}
       {fileDropActive && (
@@ -828,13 +856,17 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
         />
       )}
 
-      {/* Single-Row Responsive Editor Action Bar (Scrollable left strip + Unclipped pinned Page menu) */}
-      <div className="no-print shrink-0 px-2.5 sm:px-4 py-1.5 border-b border-[#DCE3EC] dark:border-[#1E2738] flex items-center justify-between gap-2 bg-[#FAFBFD] dark:bg-[#111722]">
-        <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+      {/* Crisp Responsive Editor Action Bar (Zero clipping at 390px mobile and desktop) */}
+      <div className="no-print shrink-0 px-2.5 sm:px-4 py-1 border-b border-[#DCE3EC] dark:border-[#1E2738] flex items-center justify-between gap-2 bg-[#FAFBFD]/85 dark:bg-[#111722]/85">
+        <div className="flex-1 min-w-0 flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => onUpdateNote({ ...note, isFavorite: !note.isFavorite })}
+            onClick={() => {
+              haptics.soft();
+              onUpdateNote({ ...note, isFavorite: !note.isFavorite });
+            }}
             title={note.isFavorite ? 'Remove from favorites' : 'Pin page to favorites'}
+            aria-label={note.isFavorite ? 'Remove page from favorites' : 'Pin page to favorites'}
             className={`p-1 rounded-lg border border-transparent hover:bg-slate-100 dark:hover:bg-[#182233] cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
               note.isFavorite ? 'text-amber-500' : 'text-slate-400'
             }`}
@@ -848,21 +880,24 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
             }
             aria-label="Note folder name"
             title="Click to rename folder"
-            className="w-24 sm:w-32 px-1.5 py-0.5 rounded bg-transparent hover:bg-slate-100 dark:hover:bg-[#182233] focus:bg-white dark:focus:bg-[#0D131D] focus:outline-none focus:ring-1 focus:ring-[#3F9E14] text-xs font-medium text-slate-600 dark:text-slate-300 truncate shrink-0"
+            className="min-w-0 flex-1 max-w-[110px] sm:max-w-[144px] px-1.5 py-0.5 rounded bg-transparent hover:bg-slate-100 dark:hover:bg-[#182233] focus:bg-white dark:focus:bg-[#0D131D] focus:outline-none focus:ring-1 focus:ring-[#3F9E14] text-xs font-medium text-slate-600 dark:text-slate-300 truncate"
           />
           <span className="hidden md:inline text-slate-300 dark:text-slate-700 shrink-0" aria-hidden="true">·</span>
           <span className="hidden md:inline font-mono-tabular text-[11px] text-slate-400 whitespace-nowrap shrink-0">
-            {wordCount} words · {readMinutes} min read
+            {wordCount} words · {readMinutes} min
           </span>
+        </div>
 
-          <span className="w-px h-4 bg-[#DCE3EC] dark:bg-[#222C3E] mx-0.5 shrink-0" aria-hidden="true" />
-
+        <div className="flex items-center gap-1.5 shrink-0">
           {onUndo && onRedo && (
             <div className="inline-flex items-center rounded-lg border border-[#DCE3EC] dark:border-[#243044] bg-white dark:bg-[#161F2E] overflow-hidden shrink-0">
               <button
                 type="button"
                 disabled={!canUndo}
-                onClick={onUndo}
+                onClick={() => {
+                  haptics.soft();
+                  onUndo();
+                }}
                 title="Undo (⌘Z / Ctrl+Z)"
                 aria-label="Undo last note edit"
                 className="p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1D283A] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#3F9E14]"
@@ -872,7 +907,10 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
               <button
                 type="button"
                 disabled={!canRedo}
-                onClick={onRedo}
+                onClick={() => {
+                  haptics.soft();
+                  onRedo();
+                }}
                 title="Redo (⌘⇧Z / Ctrl+Shift+Z)"
                 aria-label="Redo note edit"
                 className="p-1.5 border-l border-[#DCE3EC] dark:border-[#243044] text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1D283A] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#3F9E14]"
@@ -886,6 +924,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
           <button
             type="button"
             onClick={() => {
+              haptics.toggle();
               setEditAllMode((v) => !v);
               setEditingBlockId(null);
             }}
@@ -894,6 +933,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                 ? 'Switch back to clean formatted math view (click any block to edit)'
                 : 'Open all blocks as raw text editors at once'
             }
+            aria-label={editAllMode ? 'Switch to formatted view' : 'Edit all blocks'}
             className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
               editAllMode
                 ? 'bg-[#EEF6EA] dark:bg-[#142516] text-[#2E7D10] dark:text-[#80FF3B] border-[#C6E4B7] dark:border-[#244329]'
@@ -903,19 +943,22 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
             {editAllMode ? (
               <>
                 <Eye className="w-3.5 h-3.5 shrink-0" />
-                <span>Formatted</span>
+                <span className="hidden sm:inline">Formatted</span>
               </>
             ) : (
               <>
                 <Pencil className="w-3.5 h-3.5 shrink-0" />
-                <span>Edit All</span>
+                <span className="hidden sm:inline">Edit All</span>
               </>
             )}
           </button>
 
           <button
             type="button"
-            onClick={() => setSplitOpen((v) => !v)}
+            onClick={() => {
+              haptics.toggle();
+              setSplitOpen((v) => !v);
+            }}
             title="Study alongside a PDF textbook or YouTube lecture"
             className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
               splitOpen
@@ -926,7 +969,6 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
             <Columns2 className="w-3.5 h-3.5 shrink-0" />
             <span>{splitOpen ? 'Close Split' : 'Split View'}</span>
           </button>
-        </div>
 
         {/* Crystal-Clear Plain-English Page Options Menu (Pinned outside scroll container so dropdown never clips) */}
         <div className="relative shrink-0" ref={pageMenuRef}>
@@ -1109,6 +1151,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
             )}
           </AnimatePresence>
           </div>
+        </div>
       </div>
 
       {/* Main Split or Single Canvas (Stacks cleanly on mobile portrait, side-by-side on md+) */}
@@ -1600,7 +1643,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                           </div>
                           <textarea
                             autoFocus={editingBlockId === block.id}
-                            rows={Math.max(2, Math.ceil(block.content.length / 76))}
+                            rows={estimateTextareaRows(block.content, 72, 2)}
                             value={block.content}
                             onBlur={() => {
                               if (!editAllMode && !slashBlockId) {
@@ -1686,7 +1729,14 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                         <input
                           type="checkbox"
                           checked={Boolean(block.checked)}
-                          onChange={(e) => updateBlock(block.id, { checked: e.target.checked })}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              haptics.success();
+                            } else {
+                              haptics.soft();
+                            }
+                            updateBlock(block.id, { checked: e.target.checked });
+                          }}
                           className="mt-1.5 w-4 h-4 accent-[#3F9E14] dark:accent-[#80FF3B] cursor-pointer"
                         />
                         {editAllMode || editingBlockId === block.id || !block.content.trim() ? (
@@ -1740,7 +1790,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                         {editAllMode || editingBlockId === block.id || !block.content.trim() ? (
                           <textarea
                             autoFocus={editingBlockId === block.id}
-                            rows={Math.max(2, Math.ceil(block.content.length / 72))}
+                            rows={estimateTextareaRows(block.content, 68, 2)}
                             value={block.content}
                             onBlur={() => {
                               if (!editAllMode) setEditingBlockId(null);
@@ -1807,6 +1857,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                             <button
                               type="button"
                               onClick={() => {
+                                haptics.success();
                                 void navigator.clipboard?.writeText(block.content);
                                 setCopiedCodeBlockId(block.id);
                                 setTimeout(() => setCopiedCodeBlockId(null), 1600);
@@ -1976,18 +2027,18 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
               })}
             </div>
 
-            {/* Bottom Block Insertion Dock */}
-            <div className="no-print pt-5 border-t border-[#E7EDF5] dark:border-[#1E2738]">
-              <div className="rounded-xl bg-[#F6F9FC] dark:bg-[#111824] border border-[#E5ECF4] dark:border-[#1E283A] p-2 flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 px-1.5">
-                  Insert
+            {/* Whisper-Clean Inline Block Insertion Strip */}
+            <div className="no-print pt-4 border-t border-[#E7EDF5] dark:border-[#1E2738]">
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 mr-1">
+                  Add
                 </span>
                 {[
                   { type: 'paragraph' as BlockType, label: 'Text', icon: Plus },
                   { type: 'heading' as BlockType, label: 'Heading', icon: Heading2 },
                   { type: 'checklist' as BlockType, label: 'Checklist', icon: CheckSquare },
-                  { type: 'callout' as BlockType, label: 'Exam Callout', icon: AlertTriangle },
-                  { type: 'latex' as BlockType, label: 'LaTeX', icon: Sigma },
+                  { type: 'callout' as BlockType, label: 'Callout', icon: AlertTriangle },
+                  { type: 'latex' as BlockType, label: 'Math', icon: Sigma },
                   { type: 'code' as BlockType, label: 'Code', icon: Code2 },
                   { type: 'table' as BlockType, label: 'Table', icon: Table2 },
                 ].map((btn) => {
@@ -1996,8 +2047,11 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                     <button
                       key={btn.type}
                       type="button"
-                      onClick={() => addBlockOfType(btn.type)}
-                      className="group inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-[#161F2F] border border-[#E2E8F2] dark:border-[#243147] hover:border-[#3F9E14]/60 dark:hover:border-[#80FF3B]/50 hover:text-slate-950 dark:hover:text-white active:scale-[0.97] transition-all cursor-pointer shadow-2xs"
+                      onClick={() => {
+                        haptics.soft();
+                        addBlockOfType(btn.type);
+                      }}
+                      className="group inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-[#EEF3F9] dark:hover:bg-[#161F2F] hover:text-slate-950 dark:hover:text-white active:scale-[0.97] transition-all cursor-pointer whitespace-nowrap"
                     >
                       <Icon className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#3F9E14] dark:group-hover:text-[#80FF3B] transition-colors" />
                       <span>{btn.label}</span>
@@ -2014,6 +2068,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
       <AnimatePresence>
         {selectionState && (
           <motion.div
+            ref={selectionBarRef}
             initial={{ opacity: 0, y: 6, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 4, scale: 0.96 }}
@@ -2030,7 +2085,10 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
               <button
                 key={act.id}
                 type="button"
-                onClick={() => void runHighlightAction(act.id)}
+                onClick={() => {
+                  haptics.action();
+                  void runHighlightAction(act.id);
+                }}
                 className="px-2.5 py-1 rounded-lg text-[11px] font-medium hover:bg-white/15 active:scale-95 transition-all whitespace-nowrap cursor-pointer"
               >
                 {act.label}

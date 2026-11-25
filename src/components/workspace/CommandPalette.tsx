@@ -278,7 +278,7 @@ export function CommandPalette({
       role="dialog"
       aria-modal="true"
       aria-label="Global Command Palette"
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[6dvh] sm:pt-[12vh] px-3 sm:px-4 bg-slate-950/55 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-[6dvh] sm:pt-[12vh] px-3 sm:px-4 bg-slate-950/55"
       onClick={onClose}
     >
       <motion.div

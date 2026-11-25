@@ -31,6 +31,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { haptics } from '../../services/haptics';
 import type { CenterViewMode, Note, Subject } from '../../types/workspace';
 
 interface LeftSidebarProps {
@@ -206,47 +207,49 @@ export const LeftSidebar = memo(function LeftSidebar({
   ];
 
   return (
-    <aside className="no-print w-[240px] max-w-[84vw] shrink-0 h-full flex flex-col bg-[#F1F5FA] dark:bg-[#0D131C] border-r border-[#DCE3EC] dark:border-[#1E2738] select-none overflow-hidden">
-      {/* Compact Brand Row + Back to Home */}
-      <div className="px-3 h-11 shrink-0 flex items-center justify-between border-b border-[#DCE3EC] dark:border-[#1E2738]">
-        <button
-          type="button"
-          onClick={onBackToHero}
-          title="Return to Home Page"
-          className="inline-flex items-center gap-2 text-left cursor-pointer"
-        >
-          <span className="w-6 h-6 rounded-md bg-zinc-900 dark:bg-[#80FF3B] text-[#80FF3B] dark:text-zinc-950 flex items-center justify-center font-bold text-[11px] shrink-0">
-            BE
-          </span>
-          <span className="text-[13px] font-semibold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
-            Beyond Earth
-          </span>
-        </button>
-
-        <div className="flex items-center gap-1">
+    <aside className="no-print w-[240px] max-w-[84vw] shrink-0 h-full flex flex-col bg-[#F1F5FA]/90 dark:bg-[#0D131C]/90 border-r border-[#DCE3EC] dark:border-[#1E2738] select-none overflow-hidden">
+      {/* Compact Drawer Header (Mobile/Tablet only — Desktop already has Home/Back in TopBar) */}
+      {isDrawer && (
+        <div className="px-3 h-11 shrink-0 flex items-center justify-between border-b border-[#DCE3EC] dark:border-[#1E2738]">
           <button
             type="button"
             onClick={onBackToHero}
-            className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors cursor-pointer"
-            title="Back to Home Page"
+            title="Return to Home Page"
+            className="inline-flex items-center gap-2 text-left cursor-pointer"
           >
-            <ArrowLeft className="w-3 h-3" />
-            <span>Home</span>
+            <span className="w-6 h-6 rounded-md bg-zinc-900 dark:bg-[#80FF3B] text-[#80FF3B] dark:text-zinc-950 flex items-center justify-center font-bold text-[11px] shrink-0">
+              BE
+            </span>
+            <span className="text-[13px] font-semibold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
+              Beyond Earth
+            </span>
           </button>
-          {isDrawer && onCloseDrawer && (
+
+          <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={onCloseDrawer}
-              aria-label="Close sidebar"
-              className="p-1 rounded text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              onClick={onBackToHero}
+              className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors cursor-pointer"
+              title="Back to Home Page"
             >
-              <X className="w-4 h-4" />
+              <ArrowLeft className="w-3 h-3" />
+              <span>Home</span>
             </button>
-          )}
+            {onCloseDrawer && (
+              <button
+                type="button"
+                onClick={onCloseDrawer}
+                aria-label="Close sidebar"
+                className="p-1 rounded text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* Compact Command Palette Trigger + Quick Create / Import */}
+      {/* Primary Quick Actions: Jump + New Note / Scan */}
       <div className="p-2.5 space-y-1.5 border-b border-[#DCE3EC] dark:border-[#1E2738]">
         <button
           type="button"
@@ -267,6 +270,7 @@ export const LeftSidebar = memo(function LeftSidebar({
           <button
             type="button"
             onClick={() => {
+              haptics.action();
               onCreateNote(activeSubjectId);
               onCloseDrawer?.();
             }}
@@ -278,6 +282,7 @@ export const LeftSidebar = memo(function LeftSidebar({
           <button
             type="button"
             onClick={() => {
+              haptics.tap();
               onOpenImportModal();
               onCloseDrawer?.();
             }}
@@ -287,18 +292,6 @@ export const LeftSidebar = memo(function LeftSidebar({
             <span>Scan / Audio</span>
           </button>
         </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            onOpenStarterPacks();
-            onCloseDrawer?.();
-          }}
-          className="w-full inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg bg-white/85 dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#222C3E] text-slate-700 dark:text-slate-200 hover:border-[#3F9E14] dark:hover:border-[#80FF3B] active:scale-[0.98] text-[11px] font-medium transition-all cursor-pointer"
-        >
-          <Layers className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B] shrink-0" />
-          <span>Load Subject Starter Pack</span>
-        </button>
       </div>
 
       {/* Scrollable Tree & Hubs */}
@@ -413,8 +406,22 @@ export const LeftSidebar = memo(function LeftSidebar({
             <div className="flex items-center gap-0.5">
               <button
                 type="button"
+                onClick={() => {
+                  haptics.tap();
+                  onOpenStarterPacks();
+                  onCloseDrawer?.();
+                }}
+                title="Load Subject Starter Pack"
+                aria-label="Load Subject Starter Pack"
+                className="p-1 rounded text-slate-400 hover:text-[#3F9E14] dark:hover:text-[#80FF3B] hover:bg-white dark:hover:bg-[#182233] cursor-pointer"
+              >
+                <Layers className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
                 onClick={onOpenShareImport}
                 title="Open shared study-group link"
+                aria-label="Open shared study-group link"
                 className="p-1 rounded text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-[#182233] cursor-pointer"
               >
                 <Link2 className="w-3.5 h-3.5" />
@@ -423,6 +430,7 @@ export const LeftSidebar = memo(function LeftSidebar({
                 type="button"
                 onClick={() => setFilterMode((m) => (m === 'all' ? 'favorites' : 'all'))}
                 title="Filter favorites"
+                aria-label="Filter favorite notes"
                 className={`p-1 rounded hover:bg-white dark:hover:bg-[#182233] cursor-pointer ${
                   filterMode === 'favorites'
                     ? 'text-amber-500'
@@ -435,6 +443,7 @@ export const LeftSidebar = memo(function LeftSidebar({
                 type="button"
                 onClick={() => setAddingSubject((v) => !v)}
                 title="Add new subject"
+                aria-label="Add new subject"
                 className="p-1 rounded text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-[#182233] cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -548,25 +557,43 @@ export const LeftSidebar = memo(function LeftSidebar({
                     </div>
                   ) : (
                     <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          toggleSubject(subject.id);
-                          onSelectSubject(subject.id);
-                        }}
-                        className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 truncate cursor-pointer flex-1 text-left"
-                      >
-                        <ChevronRight
-                          className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150 ${
-                            isOpen ? 'rotate-90' : ''
+                      <div className="flex items-center gap-1 min-w-0 flex-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            haptics.soft();
+                            toggleSubject(subject.id);
+                          }}
+                          aria-expanded={isOpen}
+                          aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${subject.name}`}
+                          className="p-0.5 rounded text-slate-400 hover:text-slate-800 dark:hover:text-white cursor-pointer shrink-0"
+                        >
+                          <ChevronRight
+                            className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                              isOpen ? 'rotate-90' : ''
+                            }`}
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            haptics.soft();
+                            setExpandedSubjects((prev) => ({ ...prev, [subject.id]: true }));
+                            onSelectSubject(subject.id);
+                          }}
+                          className={`flex items-center gap-1.5 text-xs truncate cursor-pointer flex-1 text-left ${
+                            subject.id === activeSubjectId
+                              ? 'font-semibold text-slate-950 dark:text-white'
+                              : 'font-medium text-slate-700 dark:text-slate-200'
                           }`}
-                        />
-                        <span
-                          className="w-2 h-2 rounded-full shrink-0"
-                          style={{ backgroundColor: subject.color }}
-                        />
-                        <span className="truncate">{subject.name}</span>
-                      </button>
+                        >
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: subject.color }}
+                          />
+                          <span className="truncate">{subject.name}</span>
+                        </button>
+                      </div>
                       <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 flex items-center gap-0.5 transition-opacity shrink-0">
                         <button
                           type="button"

@@ -3,8 +3,6 @@
 @import "katex/dist/katex.min.css";
 
 @theme {
-  --font-display: "Anton", Impact, "Arial Narrow", sans-serif;
-  --font-script: "Kaushan Script", "Brush Script MT", cursive;
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
@@ -87,42 +85,14 @@
   }
 }
 
-.font-hero-display {
-  font-family: var(--font-display);
-}
-
-.font-hero-script {
-  font-family: var(--font-script);
-}
-
 .font-mono-tabular {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
-@keyframes emerald-dot-pulse {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 0.9;
-  }
-  50% {
-    transform: scale(1.9);
-    opacity: 0;
-  }
-}
-
-.animate-emerald-ring {
-  animation: emerald-dot-pulse 2s cubic-bezier(0.24, 0, 0.38, 1) infinite;
-}
-
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
-  }
-  .animate-emerald-ring {
-    animation: none;
-    opacity: 0;
   }
   *,
   *::before,

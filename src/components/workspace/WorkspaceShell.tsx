@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { NOTE_TEMPLATES, type NoteTemplate } from '../../data/noteTemplates';
 import { SUBJECT_STARTER_PACKS, SubjectStarterPack } from '../../data/starterPacks';
@@ -28,29 +28,86 @@ import type {
 } from '../../types/workspace';
 import { ActionToast, type ToastItem } from './ActionToast';
 import { AIStudyStudio } from './AIStudyStudio';
-import { CaptureImportModal } from './CaptureImportModal';
-import { CheatSheetView } from './CheatSheetView';
-import { CommandPalette } from './CommandPalette';
-import { ExportShareModal, FocusSoundboardModal, type FocusTimerSnapshot } from './FocusSoundboardModal';
+import { FocusSoundboardModal, type FocusTimerSnapshot } from './FocusSoundboardModal';
 import {
-  GuidedOnboardingModal,
-  StarterPackModal,
-} from './GuidedOnboardingModal';
-import { evaluateSessionChecklist } from '../../utils/workspaceHelpers';
+  evaluateSessionChecklist,
+  pickNextActiveNoteId,
+} from '../../utils/workspaceHelpers';
 import { LeftSidebar } from './LeftSidebar';
-import { ExamSimulatorView, FeynmanModeView, RubricCheckerView } from './MasteryToolsSuite';
 import { NextStepCoachBar, type StudyCoachStep } from './NextStepCoachBar';
 import {
-  FormulaVaultView,
-  ProgressAnalyticsView,
-  WeakSpotsPlannerView,
-} from './PlannerVaultAnalytics';
-import { ProblemSolverView } from './ProblemSolverView';
-import { KeyboardShortcutsModal, TrashBinModal } from './ProductionModals';
-import { ResearchFactCheckView } from './ResearchFactCheckView';
-import { SharedBundleModal } from './SharedBundleModal';
+  loadStudyAtmosphere,
+  saveStudyAtmosphere,
+  type StudyAtmosphereId,
+} from '../../services/atmosphere';
+import { haptics } from '../../services/haptics';
 import { SmartNoteEditor } from './SmartNoteEditor';
+import { StudyAtmosphere } from './StudyAtmosphere';
 import { WorkspaceTopBar } from './WorkspaceTopBar';
+
+// Code-split secondary workspace views & heavy modals for instant workspace boot
+const ProblemSolverView = lazy(() =>
+  import('./ProblemSolverView').then((m) => ({ default: m.ProblemSolverView })),
+);
+const ResearchFactCheckView = lazy(() =>
+  import('./ResearchFactCheckView').then((m) => ({ default: m.ResearchFactCheckView })),
+);
+const CheatSheetView = lazy(() =>
+  import('./CheatSheetView').then((m) => ({ default: m.CheatSheetView })),
+);
+const ExamSimulatorView = lazy(() =>
+  import('./MasteryToolsSuite').then((m) => ({ default: m.ExamSimulatorView })),
+);
+const FeynmanModeView = lazy(() =>
+  import('./MasteryToolsSuite').then((m) => ({ default: m.FeynmanModeView })),
+);
+const RubricCheckerView = lazy(() =>
+  import('./MasteryToolsSuite').then((m) => ({ default: m.RubricCheckerView })),
+);
+const FormulaVaultView = lazy(() =>
+  import('./PlannerVaultAnalytics').then((m) => ({ default: m.FormulaVaultView })),
+);
+const ProgressAnalyticsView = lazy(() =>
+  import('./PlannerVaultAnalytics').then((m) => ({ default: m.ProgressAnalyticsView })),
+);
+const WeakSpotsPlannerView = lazy(() =>
+  import('./PlannerVaultAnalytics').then((m) => ({ default: m.WeakSpotsPlannerView })),
+);
+const CommandPalette = lazy(() =>
+  import('./CommandPalette').then((m) => ({ default: m.CommandPalette })),
+);
+const CaptureImportModal = lazy(() =>
+  import('./CaptureImportModal').then((m) => ({ default: m.CaptureImportModal })),
+);
+const ExportShareModal = lazy(() =>
+  import('./FocusSoundboardModal').then((m) => ({ default: m.ExportShareModal })),
+);
+const SharedBundleModal = lazy(() =>
+  import('./SharedBundleModal').then((m) => ({ default: m.SharedBundleModal })),
+);
+const GuidedOnboardingModal = lazy(() =>
+  import('./GuidedOnboardingModal').then((m) => ({ default: m.GuidedOnboardingModal })),
+);
+const StarterPackModal = lazy(() =>
+  import('./GuidedOnboardingModal').then((m) => ({ default: m.StarterPackModal })),
+);
+const KeyboardShortcutsModal = lazy(() =>
+  import('./ProductionModals').then((m) => ({ default: m.KeyboardShortcutsModal })),
+);
+const TrashBinModal = lazy(() =>
+  import('./ProductionModals').then((m) => ({ default: m.TrashBinModal })),
+);
+
+function ViewChunkFallback() {
+  return (
+    <div className="flex-1 flex items-center justify-center p-8 text-xs text-slate-400">
+      <span className="inline-flex items-center gap-2">
+        <span className="w-3.5 h-3.5 rounded-full border-2 border-[#3F9E14]/25 dark:border-[#80FF3B]/25 border-t-[#3F9E14] dark:border-t-[#80FF3B] animate-spin" />
+        <span>Opening tool...</span>
+      </span>
+    </div>
+  );
+}
 
 interface WorkspaceShellProps {
   onBackToHero: () => void;
@@ -109,6 +166,8 @@ export function WorkspaceShell({
   const [leftOpen, setLeftOpen] = useState<boolean>(readInitialDesktop);
   const [rightOpen, setRightOpen] = useState<boolean>(readInitialDesktop);
   const [zenMode, setZenMode] = useState(false);
+  const [atmosphere, setAtmosphere] = useState<StudyAtmosphereId>(() => loadStudyAtmosphere());
+  const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(() => haptics.isEnabled());
 
   // Modals, Coach Roadmap & notifications
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -242,6 +301,7 @@ export function WorkspaceShell({
 
   const handleSwitchView = useCallback(
     (view: CenterViewMode) => {
+      haptics.tap();
       navigateWorkspace({ view });
     },
     [navigateWorkspace],
@@ -306,10 +366,22 @@ export function WorkspaceShell({
     return () => window.removeEventListener('hashchange', checkHashForShare);
   }, [notify]);
 
-  // Persist local snapshot automatically
+  // Debounced localStorage snapshot persistence (with pagehide flush so zero edits are lost)
   useEffect(() => {
-    saveLocalWorkspace(workspace);
+    const tid = window.setTimeout(() => {
+      saveLocalWorkspace(workspaceRef.current);
+    }, 280);
+    return () => window.clearTimeout(tid);
   }, [workspace]);
+
+  useEffect(() => {
+    const flushLocal = () => saveLocalWorkspace(workspaceRef.current);
+    window.addEventListener('pagehide', flushLocal);
+    return () => {
+      window.removeEventListener('pagehide', flushLocal);
+      saveLocalWorkspace(workspaceRef.current);
+    };
+  }, []);
 
   // Sync Tailwind dark mode class
   useEffect(() => {
@@ -678,16 +750,21 @@ export function WorkspaceShell({
         };
         setTrashedNotes((prev) => [trashedEntry!, ...prev.filter((e) => e.note.id !== noteId)]);
       }
-      const remaining = workspaceRef.current.notes.filter((n) => n.id !== noteId);
+      const nextNoteId = pickNextActiveNoteId(
+        workspaceRef.current.notes,
+        noteId,
+        target?.subjectId || activeSubjectId,
+      );
       setWorkspace((prev) => ({
         ...prev,
         notes: prev.notes.filter((n) => n.id !== noteId),
         flashcards: prev.flashcards.filter((c) => c.noteId !== noteId),
       }));
       if (activeNoteId === noteId) {
-        setActiveNoteId(remaining[0]?.id || '');
+        setActiveNoteId(nextNoteId);
       }
       void syncCloud((t) => cloudWorkspaceApi.deleteNote(t, noteId));
+      haptics.warning();
       notify(
         `Moved "${target?.title || 'Note'}" to Trash.`,
         trashedEntry
@@ -1132,6 +1209,169 @@ export function WorkspaceShell({
     ? `Forward to ${describeHistoryTarget(nextEntry, 'next page')}`
     : 'No forward page';
 
+  const activeSubjectNotes = useMemo(
+    () =>
+      workspace.notes.filter(
+        (n) => n.subjectId === (activeSubject?.id || activeNote?.subjectId),
+      ),
+    [workspace.notes, activeSubject?.id, activeNote?.subjectId],
+  );
+
+  // Stable callbacks so React.memo on TopBar, LeftSidebar, SmartNoteEditor & AIStudyStudio
+  // prevents unnecessary re-renders during typing
+  const handleToggleLeft = useCallback(() => {
+    haptics.tap();
+    setLeftOpen((v) => !v);
+    if (!isDesktop) setRightOpen(false);
+  }, [isDesktop]);
+
+  const handleToggleRight = useCallback(() => {
+    haptics.tap();
+    setRightOpen((v) => !v);
+    if (!isDesktop) setLeftOpen(false);
+  }, [isDesktop]);
+
+  const handleCloseLeftDrawer = useCallback(() => setLeftOpen(false), []);
+  const handleCloseRightDrawer = useCallback(() => setRightOpen(false), []);
+
+  const handleChangeAtmosphere = useCallback((next: StudyAtmosphereId) => {
+    setAtmosphere(next);
+    saveStudyAtmosphere(next);
+  }, []);
+
+  const handleToggleHaptics = useCallback(() => {
+    setHapticsEnabled((prev) => {
+      const next = !prev;
+      haptics.setEnabled(next);
+      if (next) {
+        haptics.toggle();
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleThemeWithHaptic = useCallback(() => {
+    haptics.toggle();
+    handleToggleTheme();
+  }, [handleToggleTheme]);
+
+  const handleCreateDefaultNote = useCallback(() => {
+    haptics.action();
+    handleCreateNote();
+  }, [handleCreateNote]);
+
+  const handleOpenPalette = useCallback(() => {
+    haptics.soft();
+    setPaletteOpen(true);
+  }, []);
+
+  const handleToggleCoach = useCallback(() => {
+    haptics.soft();
+    setCoachOpen((v) => !v);
+  }, []);
+
+  const handleOpenShortcuts = useCallback(() => setShortcutsOpen(true), []);
+  const handleOpenTour = useCallback(() => setTourOpen(true), []);
+  const handleOpenStarterPacks = useCallback(() => setStarterPacksOpen(true), []);
+  const handleOpenTrash = useCallback(() => setTrashOpen(true), []);
+  const handleOpenImportScan = useCallback(
+    () => setCaptureModal({ open: true, tab: 'scan' }),
+    [],
+  );
+  const handleOpenShareImport = useCallback(
+    () => setShareModal({ open: true, bundle: null }),
+    [],
+  );
+
+  const handleOpenFocus = useCallback(() => {
+    haptics.tap();
+    setFocusModalOpen(true);
+  }, []);
+
+  const handleCloseFocus = useCallback(() => setFocusModalOpen(false), []);
+  const handleClosePalette = useCallback(() => setPaletteOpen(false), []);
+
+  const handleOpenExport = useCallback(() => {
+    haptics.soft();
+    setExportModalOpen(true);
+  }, []);
+
+  const handleToggleZen = useCallback(() => {
+    haptics.toggle();
+    setZenMode((z) => !z);
+  }, []);
+
+  const handleSelectNoteEditor = useCallback(
+    (id: string) => {
+      haptics.soft();
+      handleSelectNote(id, true);
+    },
+    [handleSelectNote],
+  );
+
+  const handleCreateTemplateDefault = useCallback(
+    (tplId: NoteTemplate['id']) => handleCreateNoteFromTemplate(tplId),
+    [handleCreateNoteFromTemplate],
+  );
+
+  const handleDuplicateActiveNote = useCallback(() => {
+    if (activeNote) handleDuplicateNote(activeNote.id);
+  }, [activeNote, handleDuplicateNote]);
+
+  const handleDeleteActiveNote = useCallback(() => {
+    if (activeNote) handleDeleteNote(activeNote.id);
+  }, [activeNote, handleDeleteNote]);
+
+  const handleMoveActiveNote = useCallback(
+    (targetSubjId: string) => {
+      if (activeNote) handleMoveNoteToSubject(activeNote.id, targetSubjId);
+    },
+    [activeNote, handleMoveNoteToSubject],
+  );
+
+  const handleEditorUpdateNote = useCallback(
+    (updated: Note) => {
+      setSessionProgress((p) => (p.editedNote ? p : { ...p, editedNote: true }));
+      handleUpdateNote(updated);
+    },
+    [handleUpdateNote],
+  );
+
+  const handleStudioInsertBlock = useCallback(
+    (block: NoteBlock) => {
+      setSessionProgress((p) => (p.usedAi ? p : { ...p, usedAi: true }));
+      handleInsertBlockToActiveNote(block);
+    },
+    [handleInsertBlockToActiveNote],
+  );
+
+  const handleStudioUpdateFlashcard = useCallback(
+    (card: Flashcard) => {
+      setSessionProgress((p) => (p.reviewedCard ? p : { ...p, reviewedCard: true }));
+      handleUpdateFlashcard(card);
+    },
+    [handleUpdateFlashcard],
+  );
+
+  const handleAddSingleFlashcard = useCallback(
+    (card: Flashcard) => handleAddFlashcards([card]),
+    [handleAddFlashcards],
+  );
+
+  const handleOpenCaptureTab = useCallback(
+    (tab: 'scan' | 'lecture') => setCaptureModal({ open: true, tab }),
+    [],
+  );
+
+  const handlePomodoroComplete = useCallback(
+    (mins: number) => {
+      haptics.success();
+      handleAwardXp(35, 'pomodoro', activeSubject?.id || 'general', mins);
+      notify(`Completed ${mins}-minute focus block! +35 XP earned.`);
+    },
+    [handleAwardXp, activeSubject?.id, notify],
+  );
+
   const sidebarNode = (
     <LeftSidebar
       subjects={workspace.subjects}
@@ -1144,8 +1384,8 @@ export function WorkspaceShell({
       xp={workspace.profile.xp}
       trashCount={trashedNotes.length}
       isDrawer={!isDesktop}
-      onCloseDrawer={!isDesktop ? () => setLeftOpen(false) : undefined}
-      onSelectNote={(id) => handleSelectNote(id, true)}
+      onCloseDrawer={!isDesktop ? handleCloseLeftDrawer : undefined}
+      onSelectNote={handleSelectNoteEditor}
       onSelectSubject={handleSelectSubject}
       onCreateNote={handleCreateNote}
       onDuplicateNote={handleDuplicateNote}
@@ -1155,11 +1395,11 @@ export function WorkspaceShell({
       onRenameSubject={handleRenameSubject}
       onDeleteSubject={handleDeleteSubject}
       onSwitchView={handleSwitchView}
-      onOpenCommandPalette={() => setPaletteOpen(true)}
-      onOpenImportModal={() => setCaptureModal({ open: true, tab: 'scan' })}
-      onOpenShareImport={() => setShareModal({ open: true, bundle: null })}
-      onOpenStarterPacks={() => setStarterPacksOpen(true)}
-      onOpenTrash={() => setTrashOpen(true)}
+      onOpenCommandPalette={handleOpenPalette}
+      onOpenImportModal={handleOpenImportScan}
+      onOpenShareImport={handleOpenShareImport}
+      onOpenStarterPacks={handleOpenStarterPacks}
+      onOpenTrash={handleOpenTrash}
       onBackToHero={onBackToHero}
     />
   );
@@ -1172,81 +1412,22 @@ export function WorkspaceShell({
       flashcards={workspace.flashcards}
       isDrawer={!isDesktop}
       requestedTab={requestedStudioTab}
-      onCloseDrawer={!isDesktop ? () => setRightOpen(false) : undefined}
-      onInsertBlock={(block) => {
-        setSessionProgress((p) => (p.usedAi ? p : { ...p, usedAi: true }));
-        handleInsertBlockToActiveNote(block);
-      }}
+      onCloseDrawer={!isDesktop ? handleCloseRightDrawer : undefined}
+      onInsertBlock={handleStudioInsertBlock}
       onAddFlashcards={handleAddFlashcards}
-      onUpdateFlashcard={(card) => {
-        setSessionProgress((p) => (p.reviewedCard ? p : { ...p, reviewedCard: true }));
-        handleUpdateFlashcard(card);
-      }}
+      onUpdateFlashcard={handleStudioUpdateFlashcard}
       onRecordQuizAttempt={handleRecordQuizAttempt}
       onHighlightConcept={handleHighlightConcept}
       onNotify={notify}
     />
   );
 
-  const activeSubjectNotes = useMemo(
-    () =>
-      workspace.notes.filter(
-        (n) => n.subjectId === (activeSubject?.id || activeNote?.subjectId),
-      ),
-    [workspace.notes, activeSubject?.id, activeNote?.subjectId],
-  );
-
-  // Stable callbacks so React.memo on WorkspaceTopBar & SmartNoteEditor avoids needless re-renders
-  const handleToggleLeft = useCallback(() => {
-    setLeftOpen((v) => !v);
-    if (!isDesktop) setRightOpen(false);
-  }, [isDesktop]);
-
-  const handleToggleRight = useCallback(() => {
-    setRightOpen((v) => !v);
-    if (!isDesktop) setLeftOpen(false);
-  }, [isDesktop]);
-
-  const handleCreateDefaultNote = useCallback(() => handleCreateNote(), [handleCreateNote]);
-  const handleOpenPalette = useCallback(() => setPaletteOpen(true), []);
-  const handleToggleCoach = useCallback(() => setCoachOpen((v) => !v), []);
-  const handleOpenShortcuts = useCallback(() => setShortcutsOpen(true), []);
-  const handleOpenTour = useCallback(() => setTourOpen(true), []);
-  const handleOpenFocus = useCallback(() => setFocusModalOpen(true), []);
-  const handleOpenExport = useCallback(() => setExportModalOpen(true), []);
-  const handleToggleZen = useCallback(() => setZenMode((z) => !z), []);
-  const handleSelectNoteEditor = useCallback(
-    (id: string) => handleSelectNote(id, true),
-    [handleSelectNote],
-  );
-  const handleCreateTemplateDefault = useCallback(
-    (tplId: NoteTemplate['id']) => handleCreateNoteFromTemplate(tplId),
-    [handleCreateNoteFromTemplate],
-  );
-  const handleDuplicateActiveNote = useCallback(() => {
-    if (activeNote) handleDuplicateNote(activeNote.id);
-  }, [activeNote, handleDuplicateNote]);
-  const handleDeleteActiveNote = useCallback(() => {
-    if (activeNote) handleDeleteNote(activeNote.id);
-  }, [activeNote, handleDeleteNote]);
-  const handleMoveActiveNote = useCallback(
-    (targetSubjId: string) => {
-      if (activeNote) handleMoveNoteToSubject(activeNote.id, targetSubjId);
-    },
-    [activeNote, handleMoveNoteToSubject],
-  );
-  const handleAddSingleFlashcard = useCallback(
-    (card: Flashcard) => handleAddFlashcards([card]),
-    [handleAddFlashcards],
-  );
-  const handleOpenCaptureTab = useCallback(
-    (tab: 'scan' | 'lecture') => setCaptureModal({ open: true, tab }),
-    [],
-  );
-
   return (
-    <div className="w-full h-dvh flex flex-col overflow-hidden bg-[#F8FAFC] dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100">
-      {/* Official-App Style Top Navigation Bar (Back / Forward + Interactive Breadcrumbs + Controls) */}
+    <div className="relative w-full h-dvh flex flex-col overflow-hidden bg-[#F8FAFC] dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100">
+      {/* Subtle Ambient Study Environment Backdrop */}
+      <StudyAtmosphere atmosphere={atmosphere} />
+
+      {/* Streamlined Top Navigation Bar */}
       <WorkspaceTopBar
         subjects={workspace.subjects}
         activeSubject={activeSubject}
@@ -1266,24 +1447,26 @@ export function WorkspaceShell({
         totalChecklistCount={studyCoachSteps.length}
         coachOpen={coachOpen}
         focusTimer={focusTimer}
+        hapticsEnabled={hapticsEnabled}
         onGoBack={goBack}
         onGoForward={goForward}
         onGoHome={onBackToHero}
-        onCreateNote={handleCreateDefaultNote}
         onSelectSubject={handleSelectSubject}
         onToggleLeft={handleToggleLeft}
         onToggleRight={handleToggleRight}
         onOpenCommandPalette={handleOpenPalette}
         onToggleCoach={handleToggleCoach}
+        onOpenStarterPacks={handleOpenStarterPacks}
         onOpenShortcuts={handleOpenShortcuts}
         onOpenTour={handleOpenTour}
         onOpenFocus={handleOpenFocus}
         onOpenExport={handleOpenExport}
         onToggleZen={handleToggleZen}
-        onToggleTheme={handleToggleTheme}
+        onToggleTheme={handleToggleThemeWithHaptic}
+        onToggleHaptics={handleToggleHaptics}
       />
 
-      {/* Collapsible Beginner "Next Steps" Study Roadmap */}
+      {/* Collapsible Study Roadmap */}
       <AnimatePresence>
         {coachOpen && !zenMode && (
           <NextStepCoachBar
@@ -1295,8 +1478,8 @@ export function WorkspaceShell({
       </AnimatePresence>
 
       {/* Main 3-Pane Body (Desktop Docked + Mobile/Tablet Slide-Over Drawers) */}
-      <div className="relative flex-1 flex min-h-0 overflow-hidden">
-        {/* Desktop Left Sidebar (smooth glide open/close) */}
+      <div className="relative z-10 flex-1 flex min-h-0 overflow-hidden">
+        {/* Desktop Left Sidebar */}
         <AnimatePresence initial={false}>
           {!zenMode && isDesktop && leftOpen && (
             <motion.div
@@ -1304,8 +1487,8 @@ export function WorkspaceShell({
               initial={{ width: 0, opacity: 0 }}
               animate={{ width: 240, opacity: 1 }}
               exit={{ width: 0, opacity: 0 }}
-              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="no-print shrink-0 h-full overflow-hidden"
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              className="no-print shrink-0 h-full overflow-hidden [contain:layout_style]"
             >
               {sidebarNode}
             </motion.div>
@@ -1316,15 +1499,16 @@ export function WorkspaceShell({
         {!zenMode && !isDesktop && (
           <>
             <div
-              onClick={() => setLeftOpen(false)}
-              className={`no-print fixed inset-0 top-12 z-30 bg-slate-950/45 backdrop-blur-[2px] transition-opacity duration-200 ${
+              onClick={handleCloseLeftDrawer}
+              className={`no-print fixed inset-0 top-12 z-30 bg-slate-950/45 transition-opacity duration-150 ${
                 leftOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
               }`}
               aria-hidden="true"
             />
             <div
-              className={`no-print fixed top-12 bottom-0 left-0 z-40 shadow-2xl will-change-transform transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                leftOpen ? 'translate-x-0' : '-translate-x-full'
+              aria-hidden={!leftOpen}
+              className={`no-print fixed top-12 bottom-0 left-0 z-40 shadow-2xl will-change-transform transition-[transform,visibility] duration-180 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                leftOpen ? 'translate-x-0 visible pointer-events-auto' : '-translate-x-full invisible pointer-events-none'
               }`}
             >
               {sidebarNode}
@@ -1332,135 +1516,134 @@ export function WorkspaceShell({
           </>
         )}
 
-        {/* Center Canvas (Rich Editor or Mastery Suite View with Smooth Transitions) */}
+        {/* Center Canvas (Editor or Lazy-Loaded Mastery Suite Views) */}
         <main className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={activeView}
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -3 }}
-              transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
-              className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden"
-            >
-              {activeView === 'editor' && (
-                <SmartNoteEditor
-                  note={activeNote}
-                  subjectNotes={activeSubjectNotes}
-                  subjects={workspace.subjects}
-                  highlightedKeyword={highlightedKeyword}
-                  canUndo={canUndoActiveNote}
-                  canRedo={canRedoActiveNote}
-                  onUndo={handleUndoNote}
-                  onRedo={handleRedoNote}
-                  onSelectNote={handleSelectNoteEditor}
-                  onCreateNote={handleCreateDefaultNote}
-                  onCreateFromTemplate={handleCreateTemplateDefault}
-                  onDuplicateNote={activeNote ? handleDuplicateActiveNote : undefined}
-                  onDeleteNote={activeNote ? handleDeleteActiveNote : undefined}
-                  onMoveNoteToSubject={activeNote ? handleMoveActiveNote : undefined}
-                  onOpenExport={handleOpenExport}
-                  onImportFileNote={handleSaveGeneratedNote}
-                  onUpdateNote={(updated) => {
-                    setSessionProgress((p) => (p.editedNote ? p : { ...p, editedNote: true }));
-                    handleUpdateNote(updated);
-                  }}
-                  onAddFlashcard={handleAddSingleFlashcard}
-                  onOpenCaptureModal={handleOpenCaptureTab}
-                  onNotify={notify}
-                />
-              )}
+          <Suspense fallback={<ViewChunkFallback />}>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={activeView}
+                initial={{ opacity: 0, y: 3 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -2 }}
+                transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
+                className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden"
+              >
+                {activeView === 'editor' && (
+                  <SmartNoteEditor
+                    note={activeNote}
+                    subjectNotes={activeSubjectNotes}
+                    subjects={workspace.subjects}
+                    highlightedKeyword={highlightedKeyword}
+                    canUndo={canUndoActiveNote}
+                    canRedo={canRedoActiveNote}
+                    onUndo={handleUndoNote}
+                    onRedo={handleRedoNote}
+                    onSelectNote={handleSelectNoteEditor}
+                    onCreateNote={handleCreateDefaultNote}
+                    onCreateFromTemplate={handleCreateTemplateDefault}
+                    onDuplicateNote={activeNote ? handleDuplicateActiveNote : undefined}
+                    onDeleteNote={activeNote ? handleDeleteActiveNote : undefined}
+                    onMoveNoteToSubject={activeNote ? handleMoveActiveNote : undefined}
+                    onOpenExport={handleOpenExport}
+                    onImportFileNote={handleSaveGeneratedNote}
+                    onUpdateNote={handleEditorUpdateNote}
+                    onAddFlashcard={handleAddSingleFlashcard}
+                    onOpenCaptureModal={handleOpenCaptureTab}
+                    onNotify={notify}
+                  />
+                )}
 
-          {activeView === 'problem-solver' && (
-            <ProblemSolverView
-              activeSubjectName={activeSubject?.name || 'Math & Science'}
-              onSaveAsNote={handleSaveGeneratedNote}
-              onAwardXp={(xpDelta) =>
-                handleAwardXp(xpDelta, 'notes', activeSubject?.id || 'general', 10)
-              }
-              onNotify={notify}
-            />
-          )}
+                {activeView === 'problem-solver' && (
+                  <ProblemSolverView
+                    activeSubjectName={activeSubject?.name || 'Math & Science'}
+                    onSaveAsNote={handleSaveGeneratedNote}
+                    onAwardXp={(xpDelta) =>
+                      handleAwardXp(xpDelta, 'notes', activeSubject?.id || 'general', 10)
+                    }
+                    onNotify={notify}
+                  />
+                )}
 
-          {activeView === 'research' && (
-            <ResearchFactCheckView
-              activeNote={activeNote}
-              onInsertIntoActiveNote={handleInsertBlocksToActiveNote}
-              onSaveAsNewNote={handleSaveGeneratedNote}
-              onAwardXp={(xpDelta) =>
-                handleAwardXp(xpDelta, 'notes', activeSubject?.id || 'general', 8)
-              }
-              onNotify={notify}
-            />
-          )}
+                {activeView === 'research' && (
+                  <ResearchFactCheckView
+                    activeNote={activeNote}
+                    onInsertIntoActiveNote={handleInsertBlocksToActiveNote}
+                    onSaveAsNewNote={handleSaveGeneratedNote}
+                    onAwardXp={(xpDelta) =>
+                      handleAwardXp(xpDelta, 'notes', activeSubject?.id || 'general', 8)
+                    }
+                    onNotify={notify}
+                  />
+                )}
 
-          {activeView === 'cheat-sheet' && (
-            <CheatSheetView
-              activeNote={activeNote}
-              allNotes={workspace.notes}
-              activeSubjectName={activeSubject?.name || 'Study Notes'}
-              onSaveAsNote={handleSaveGeneratedNote}
-              onNotify={notify}
-            />
-          )}
+                {activeView === 'cheat-sheet' && (
+                  <CheatSheetView
+                    activeNote={activeNote}
+                    allNotes={workspace.notes}
+                    activeSubjectName={activeSubject?.name || 'Study Notes'}
+                    onSaveAsNote={handleSaveGeneratedNote}
+                    onNotify={notify}
+                  />
+                )}
 
-          {activeView === 'feynman' && (
-            <FeynmanModeView
-              activeNote={activeNote}
-              allNotes={workspace.notes}
-              onAwardXp={(xpDelta, act, sid) => handleAwardXp(xpDelta, act, sid, 15)}
-              onNotify={notify}
-            />
-          )}
+                {activeView === 'feynman' && (
+                  <FeynmanModeView
+                    activeNote={activeNote}
+                    allNotes={workspace.notes}
+                    onAwardXp={(xpDelta, act, sid) => handleAwardXp(xpDelta, act, sid, 15)}
+                    onNotify={notify}
+                  />
+                )}
 
-          {activeView === 'exam-simulator' && (
-            <ExamSimulatorView
-              subjects={workspace.subjects}
-              activeSubjectId={activeSubject?.id || ''}
-              allNotes={workspace.notes}
-              onRecordExamAttempt={handleRecordQuizAttempt}
-              onNotify={notify}
-            />
-          )}
+                {activeView === 'exam-simulator' && (
+                  <ExamSimulatorView
+                    subjects={workspace.subjects}
+                    activeSubjectId={activeSubject?.id || ''}
+                    allNotes={workspace.notes}
+                    onRecordExamAttempt={handleRecordQuizAttempt}
+                    onNotify={notify}
+                  />
+                )}
 
-              {activeView === 'weak-spots' && (
-                <WeakSpotsPlannerView
-                  subjects={workspace.subjects}
-                  activeSubjectId={activeSubject?.id || ''}
-                  notes={workspace.notes}
-                  flashcards={workspace.flashcards}
-                  quizAttempts={workspace.quizAttempts}
-                  onUpdateSubject={handleUpdateSubject}
-                  onJumpToView={handleSwitchView}
-                />
-              )}
+                {activeView === 'weak-spots' && (
+                  <WeakSpotsPlannerView
+                    subjects={workspace.subjects}
+                    activeSubjectId={activeSubject?.id || ''}
+                    notes={workspace.notes}
+                    flashcards={workspace.flashcards}
+                    quizAttempts={workspace.quizAttempts}
+                    onUpdateSubject={handleUpdateSubject}
+                    onJumpToView={handleSwitchView}
+                  />
+                )}
 
-              {activeView === 'vault' && (
-                <FormulaVaultView
-                  subjects={workspace.subjects}
-                  activeSubjectId={activeSubject?.id || ''}
-                  notes={workspace.notes}
-                  onOpenNote={(noteId) => handleSelectNote(noteId, true)}
-                />
-              )}
+                {activeView === 'vault' && (
+                  <FormulaVaultView
+                    subjects={workspace.subjects}
+                    activeSubjectId={activeSubject?.id || ''}
+                    notes={workspace.notes}
+                    onOpenNote={(noteId) => handleSelectNote(noteId, true)}
+                  />
+                )}
 
-              {activeView === 'rubric-checker' && <RubricCheckerView />}
+                {activeView === 'rubric-checker' && <RubricCheckerView />}
 
-              {activeView === 'analytics' && (
-                <ProgressAnalyticsView
-                  subjects={workspace.subjects}
-                  flashcards={workspace.flashcards}
-                  quizAttempts={workspace.quizAttempts}
-                  studyLogs={workspace.studyLogs}
-                  streakDays={workspace.profile.streakDays}
-                  xp={workspace.profile.xp}
-                />
-              )}
-            </motion.div>
-          </AnimatePresence>
+                {activeView === 'analytics' && (
+                  <ProgressAnalyticsView
+                    subjects={workspace.subjects}
+                    flashcards={workspace.flashcards}
+                    quizAttempts={workspace.quizAttempts}
+                    studyLogs={workspace.studyLogs}
+                    streakDays={workspace.profile.streakDays}
+                    xp={workspace.profile.xp}
+                  />
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </Suspense>
         </main>
 
-        {/* Desktop Right AI Study Studio (smooth glide open/close) */}
+        {/* Desktop Right AI Study Studio */}
         <AnimatePresence initial={false}>
           {!zenMode && isDesktop && rightOpen && (
             <motion.div
@@ -1468,8 +1651,8 @@ export function WorkspaceShell({
               initial={{ width: 0, opacity: 0 }}
               animate={{ width: 356, opacity: 1 }}
               exit={{ width: 0, opacity: 0 }}
-              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="no-print shrink-0 h-full overflow-hidden"
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              className="no-print shrink-0 h-full overflow-hidden [contain:layout_style]"
             >
               {studioNode}
             </motion.div>
@@ -1480,15 +1663,16 @@ export function WorkspaceShell({
         {!zenMode && !isDesktop && (
           <>
             <div
-              onClick={() => setRightOpen(false)}
-              className={`no-print fixed inset-0 top-12 z-30 bg-slate-950/45 backdrop-blur-[2px] transition-opacity duration-200 ${
+              onClick={handleCloseRightDrawer}
+              className={`no-print fixed inset-0 top-12 z-30 bg-slate-950/45 transition-opacity duration-150 ${
                 rightOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
               }`}
               aria-hidden="true"
             />
             <div
-              className={`no-print fixed top-12 bottom-0 right-0 z-40 shadow-2xl will-change-transform transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                rightOpen ? 'translate-x-0' : 'translate-x-full'
+              aria-hidden={!rightOpen}
+              className={`no-print fixed top-12 bottom-0 right-0 z-40 shadow-2xl will-change-transform transition-[transform,visibility] duration-180 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                rightOpen ? 'translate-x-0 visible pointer-events-auto' : 'translate-x-full invisible pointer-events-none'
               }`}
             >
               {studioNode}
@@ -1497,92 +1681,112 @@ export function WorkspaceShell({
         )}
       </div>
 
-      {/* Modals */}
-      <CommandPalette
-        open={paletteOpen}
-        onClose={() => setPaletteOpen(false)}
-        notes={workspace.notes}
-        subjects={workspace.subjects}
-        theme={workspace.profile.theme}
-        trashCount={trashedNotes.length}
-        onSelectNote={(id) => handleSelectNote(id, true)}
-        onCreateNote={() => handleCreateNote()}
-        onSwitchView={handleSwitchView}
-        onToggleTheme={handleToggleTheme}
-        onToggleZen={() => setZenMode((z) => !z)}
-        onOpenTrash={() => setTrashOpen(true)}
-        onOpenShortcuts={() => setShortcutsOpen(true)}
-      />
-
-      <CaptureImportModal
-        open={captureModal.open}
-        initialTab={captureModal.tab}
-        subjectId={activeSubject?.id || workspace.subjects[0]?.id || 'subj-dsa'}
-        onClose={() => setCaptureModal((prev) => ({ ...prev, open: false }))}
-        onCreateNoteFromCapture={handleCreateNoteFromCapture}
-      />
-
+      {/* Persistent Focus Timer & Study Environment Modal (stays mounted so live countdown persists) */}
       <FocusSoundboardModal
         open={focusModalOpen}
-        onClose={() => setFocusModalOpen(false)}
+        onClose={handleCloseFocus}
         onTimerStateChange={setFocusTimer}
-        onPomodoroComplete={(mins) => {
-          handleAwardXp(35, 'pomodoro', activeSubject?.id || 'general', mins);
-          notify(`Completed ${mins}-minute focus block! +35 XP earned.`);
-        }}
+        atmosphere={atmosphere}
+        onChangeAtmosphere={handleChangeAtmosphere}
+        hapticsEnabled={hapticsEnabled}
+        onToggleHaptics={handleToggleHaptics}
+        onPomodoroComplete={handlePomodoroComplete}
       />
 
-      <ExportShareModal
-        open={exportModalOpen}
-        onClose={() => setExportModalOpen(false)}
-        activeNote={activeNote}
-        subjectFlashcards={subjectFlashcards}
-        onOpenShareImport={() => {
-          setExportModalOpen(false);
-          setShareModal({ open: true, bundle: null });
-        }}
-      />
+      {/* Lazy-Mounted Modals (zero idle DOM overhead when closed) */}
+      <Suspense fallback={null}>
+        {paletteOpen && (
+          <CommandPalette
+            open={paletteOpen}
+            onClose={handleClosePalette}
+            notes={workspace.notes}
+            subjects={workspace.subjects}
+            theme={workspace.profile.theme}
+            trashCount={trashedNotes.length}
+            onSelectNote={handleSelectNoteEditor}
+            onCreateNote={handleCreateDefaultNote}
+            onSwitchView={handleSwitchView}
+            onToggleTheme={handleToggleThemeWithHaptic}
+            onToggleZen={handleToggleZen}
+            onOpenTrash={handleOpenTrash}
+            onOpenShortcuts={handleOpenShortcuts}
+          />
+        )}
 
-      <SharedBundleModal
-        open={shareModal.open}
-        bundle={shareModal.bundle}
-        subjects={workspace.subjects}
-        defaultSubjectId={activeSubject?.id || workspace.subjects[0]?.id || ''}
-        onClose={() => {
-          setShareModal({ open: false, bundle: null });
-          if (window.location.hash.startsWith('#share=')) {
-            window.history.replaceState({}, '', window.location.pathname);
-          }
-        }}
-        onImport={handleImportSharedBundle}
-      />
+        {captureModal.open && (
+          <CaptureImportModal
+            open={captureModal.open}
+            initialTab={captureModal.tab}
+            subjectId={activeSubject?.id || workspace.subjects[0]?.id || 'subj-dsa'}
+            onClose={() => setCaptureModal((prev) => ({ ...prev, open: false }))}
+            onCreateNoteFromCapture={handleCreateNoteFromCapture}
+          />
+        )}
 
-      <GuidedOnboardingModal
-        open={tourOpen}
-        onClose={handleCloseTour}
-        onSelectView={handleSwitchView}
-        onOpenStarterPacks={() => setStarterPacksOpen(true)}
-      />
+        {exportModalOpen && (
+          <ExportShareModal
+            open={exportModalOpen}
+            onClose={() => setExportModalOpen(false)}
+            activeNote={activeNote}
+            subjectFlashcards={subjectFlashcards}
+            onOpenShareImport={() => {
+              setExportModalOpen(false);
+              setShareModal({ open: true, bundle: null });
+            }}
+          />
+        )}
 
-      <StarterPackModal
-        open={starterPacksOpen}
-        onClose={() => setStarterPacksOpen(false)}
-        onImportPack={handleImportStarterPack}
-      />
+        {shareModal.open && (
+          <SharedBundleModal
+            open={shareModal.open}
+            bundle={shareModal.bundle}
+            subjects={workspace.subjects}
+            defaultSubjectId={activeSubject?.id || workspace.subjects[0]?.id || ''}
+            onClose={() => {
+              setShareModal({ open: false, bundle: null });
+              if (window.location.hash.startsWith('#share=')) {
+                window.history.replaceState({}, '', window.location.pathname);
+              }
+            }}
+            onImport={handleImportSharedBundle}
+          />
+        )}
 
-      <KeyboardShortcutsModal
-        open={shortcutsOpen}
-        onClose={() => setShortcutsOpen(false)}
-      />
+        {tourOpen && (
+          <GuidedOnboardingModal
+            open={tourOpen}
+            onClose={handleCloseTour}
+            onSelectView={handleSwitchView}
+            onOpenStarterPacks={handleOpenStarterPacks}
+          />
+        )}
 
-      <TrashBinModal
-        open={trashOpen}
-        onClose={() => setTrashOpen(false)}
-        trashedNotes={trashedNotes}
-        onRestore={(noteId) => handleRestoreNote(noteId)}
-        onPermanentDelete={handlePermanentDeleteNote}
-        onEmptyTrash={handleEmptyTrash}
-      />
+        {starterPacksOpen && (
+          <StarterPackModal
+            open={starterPacksOpen}
+            onClose={() => setStarterPacksOpen(false)}
+            onImportPack={handleImportStarterPack}
+          />
+        )}
+
+        {shortcutsOpen && (
+          <KeyboardShortcutsModal
+            open={shortcutsOpen}
+            onClose={() => setShortcutsOpen(false)}
+          />
+        )}
+
+        {trashOpen && (
+          <TrashBinModal
+            open={trashOpen}
+            onClose={() => setTrashOpen(false)}
+            trashedNotes={trashedNotes}
+            onRestore={(noteId) => handleRestoreNote(noteId)}
+            onPermanentDelete={handlePermanentDeleteNote}
+            onEmptyTrash={handleEmptyTrash}
+          />
+        )}
+      </Suspense>
 
       {/* Smooth Animated Action Toast */}
       <ActionToast toast={toast} onDismiss={() => setToast(null)} />

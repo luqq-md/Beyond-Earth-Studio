@@ -386,14 +386,47 @@ export function Hero3DCanvas({
     };
 
     // =========================================================================
-    // RENDER LOOP WITH SOFTWARE-WEBGL `afterDraw` PACING
+    // RENDER LOOP WITH VISIBILITY + VIEWPORT AUTO-PAUSE & SOFTWARE-WEBGL PACING
     // =========================================================================
     let disposed = false;
+    let isInViewport = true;
+    let isTabVisible = !document.hidden;
+    let isLoopScheduled = false;
     let frameId = 0;
     let timeoutId = 0;
     let lastTime = performance.now();
     let elapsed = 0;
     let camSectionOffsetX = 0;
+
+    function shouldRender(): boolean {
+      return !disposed && isInViewport && isTabVisible;
+    }
+
+    function scheduleNextFrame() {
+      if (isLoopScheduled || !shouldRender()) return;
+      isLoopScheduled = true;
+      lastTime = performance.now();
+      frameId = requestAnimationFrame(tick);
+    }
+
+    const observer =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              const visible = entries[0]?.isIntersecting ?? true;
+              isInViewport = visible;
+              if (visible) scheduleNextFrame();
+            },
+            { threshold: 0.02 },
+          )
+        : null;
+    observer?.observe(mountEl);
+
+    const handleVisibilityChange = () => {
+      isTabVisible = !document.hidden;
+      if (isTabVisible) scheduleNextFrame();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -416,7 +449,8 @@ export function Hero3DCanvas({
     }
 
     function tick() {
-      if (disposed) return;
+      isLoopScheduled = false;
+      if (!shouldRender()) return;
 
       const now = performance.now();
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
@@ -489,21 +523,21 @@ export function Hero3DCanvas({
 
       if (isSoftwareGl) {
         afterDraw(() => {
-          if (!disposed) {
-            frameId = requestAnimationFrame(tick);
-          }
+          scheduleNextFrame();
         });
       } else {
-        frameId = requestAnimationFrame(tick);
+        scheduleNextFrame();
       }
     }
 
-    frameId = requestAnimationFrame(tick);
+    scheduleNextFrame();
 
     return () => {
       disposed = true;
       cancelAnimationFrame(frameId);
       clearTimeout(timeoutId);
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       swapCharacterRef.current = null;
       window.removeEventListener('pointermove', handlePointerMove);
       document.removeEventListener('mouseleave', handlePointerLeave);

@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { aiClient } from '../../services/aiClient';
+import { haptics } from '../../services/haptics';
 import { buildGroundedContext, scheduleSM2 } from '../../services/workspaceStorage';
 import { computeQuizProgress } from '../../utils/workspaceHelpers';
 import { RichMathText } from './LatexBlock';
@@ -135,11 +136,17 @@ export const AIStudyStudio = memo(function AIStudyStudio({
     },
   ]);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length, streamingMsgId]);
+    const el = chatScrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (distanceFromBottom < 140 || streamingMsgId) {
+      chatEndRef.current?.scrollIntoView({ behavior: streamingMsgId ? 'auto' : 'smooth' });
+    }
+  }, [messages, streamingMsgId]);
 
   useEffect(() => {
     return () => {
@@ -632,7 +639,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
   }, [quizSubmitted, quizQuestions, quizAnswers]);
 
   return (
-    <aside className="no-print w-[356px] max-w-[92vw] shrink-0 h-full flex flex-col bg-[#FAFBFD] dark:bg-[#0D131C] border-l border-[#DCE3EC] dark:border-[#1E2738] overflow-hidden overscroll-contain">
+    <aside className="no-print w-[356px] max-w-[92vw] shrink-0 h-full flex flex-col bg-[#FAFBFD]/90 dark:bg-[#0D131C]/90 border-l border-[#DCE3EC] dark:border-[#1E2738] overflow-hidden overscroll-contain">
       {/* Compact Top Panel Header + Grounding Scope */}
       <div className="px-3 py-2 border-b border-[#DCE3EC] dark:border-[#1E2738] space-y-2 shrink-0">
         <div className="flex items-center justify-between gap-2 min-w-0">
@@ -661,7 +668,10 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                   <button
                     key={s.id}
                     type="button"
-                    onClick={() => setScope(s.id)}
+                    onClick={() => {
+                      haptics.soft();
+                      setScope(s.id);
+                    }}
                     className={`relative px-2 py-0.5 rounded-md font-medium transition-colors duration-150 cursor-pointer ${
                       active
                         ? 'text-slate-950 dark:text-white font-semibold'
@@ -702,7 +712,10 @@ export const AIStudyStudio = memo(function AIStudyStudio({
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setTab(t.id)}
+                onClick={() => {
+                  haptics.tap();
+                  setTab(t.id);
+                }}
                 className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-lg text-[10px] font-medium transition-colors duration-150 cursor-pointer active:scale-95 ${
                   active
                     ? 'text-white dark:text-zinc-950 font-semibold'
@@ -734,7 +747,10 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                 type="button"
                 role="switch"
                 aria-checked={useWebSearch}
-                onClick={() => setUseWebSearch((v) => !v)}
+                onClick={() => {
+                  haptics.toggle();
+                  setUseWebSearch((v) => !v);
+                }}
                 title="Search live Google results with clickable sources"
                 className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
                   useWebSearch
@@ -753,7 +769,10 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                   role="switch"
                   aria-checked={socraticMode}
                   aria-label="Toggle Socratic Tutor mode"
-                  onClick={() => setSocraticMode((v) => !v)}
+                  onClick={() => {
+                    haptics.toggle();
+                    setSocraticMode((v) => !v);
+                  }}
                   className={`w-8 h-4.5 rounded-full transition-colors p-0.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
                     socraticMode ? 'bg-[#3F9E14] dark:bg-[#80FF3B]' : 'bg-slate-300 dark:bg-slate-700'
                   }`}
@@ -767,7 +786,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+            <div ref={chatScrollRef} className="flex-1 overflow-y-auto p-3 space-y-2.5">
               {messages.map((m) => {
                 const isStreamingThis = streamingMsgId === m.id;
                 return (
@@ -865,7 +884,10 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                   <button
                     key={chip.label}
                     type="button"
-                    onClick={() => void sendChatText(chip.prompt)}
+                    onClick={() => {
+                      haptics.soft();
+                      void sendChatText(chip.prompt);
+                    }}
                     className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#243044] text-slate-600 dark:text-slate-300 hover:border-[#3F9E14] dark:hover:border-[#80FF3B] hover:text-slate-950 dark:hover:text-white active:scale-[0.97] transition-all cursor-pointer shadow-2xs"
                   >
                     {chip.label}
@@ -875,8 +897,11 @@ export const AIStudyStudio = memo(function AIStudyStudio({
             )}
 
             <form
-              onSubmit={(e) => void handleSendChat(e)}
-              className="p-2.5 border-t border-[#DCE3EC] dark:border-[#1E2738] bg-white dark:bg-[#0F1622]"
+              onSubmit={(e) => {
+                haptics.action();
+                void handleSendChat(e);
+              }}
+              className="p-2.5 border-t border-[#DCE3EC] dark:border-[#1E2738] bg-white/90 dark:bg-[#0F1622]/90"
             >
               <div className="flex items-center gap-1.5 rounded-xl bg-[#F4F7FB] dark:bg-[#151E2E] border border-[#DCE3EC] dark:border-[#243044] p-1 pl-3 transition-all focus-within:border-[#3F9E14] dark:focus-within:border-[#80FF3B] focus-within:ring-2 focus-within:ring-[#3F9E14]/15 dark:focus-within:ring-[#80FF3B]/15">
                 <input
@@ -894,7 +919,10 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                 {chatBusy ? (
                   <button
                     type="button"
-                    onClick={handleStopStream}
+                    onClick={() => {
+                      haptics.warning();
+                      handleStopStream();
+                    }}
                     title="Stop generating"
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold active:scale-95 transition-all cursor-pointer shrink-0"
                   >
@@ -1260,7 +1288,12 @@ export const AIStudyStudio = memo(function AIStudyStudio({
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setDeckFilter((f) => (f === 'due' ? 'all' : 'due'))}
+                  onClick={() => {
+                    haptics.soft();
+                    setFlipped(false);
+                    setStudyIndex(0);
+                    setDeckFilter((f) => (f === 'due' ? 'all' : 'due'));
+                  }}
                   className="px-2 py-1 rounded-md border border-[#DCE3EC] dark:border-[#243044] text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer"
                 >
                   {deckFilter === 'due' ? 'Due' : 'All'}
@@ -1404,7 +1437,8 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                   type="button"
                   onClick={() => setGraphZoom((z) => Math.max(0.65, Number((z - 0.15).toFixed(2))))}
                   title="Zoom out"
-                  className="p-1.5 rounded-lg bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#243044] text-slate-600 dark:text-slate-300 cursor-pointer"
+                  aria-label="Zoom out concept graph"
+                  className="p-1.5 rounded-lg bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#243044] text-slate-600 dark:text-slate-300 hover:border-slate-400 cursor-pointer"
                 >
                   <ZoomOut className="w-3.5 h-3.5" />
                 </button>
@@ -1412,9 +1446,23 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                   type="button"
                   onClick={() => setGraphZoom((z) => Math.min(1.8, Number((z + 0.15).toFixed(2))))}
                   title="Zoom in"
-                  className="p-1.5 rounded-lg bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#243044] text-slate-600 dark:text-slate-300 cursor-pointer"
+                  aria-label="Zoom in concept graph"
+                  className="p-1.5 rounded-lg bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#243044] text-slate-600 dark:text-slate-300 hover:border-slate-400 cursor-pointer"
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptics.soft();
+                    setGraphZoom(1);
+                    setGraphPan({ x: 0, y: 0 });
+                  }}
+                  title="Reset graph view"
+                  aria-label="Reset concept graph zoom and position"
+                  className="p-1.5 rounded-lg bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#243044] text-slate-600 dark:text-slate-300 hover:border-slate-400 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
@@ -1428,8 +1476,8 @@ export const AIStudyStudio = memo(function AIStudyStudio({
             {graphData && graphLayout ? (
               <>
                 <div
-                  className="rounded-xl bg-[#0D131D] border border-[#222C3E] overflow-hidden cursor-grab active:cursor-grabbing select-none"
-                  onMouseDown={(e) => {
+                  className="rounded-xl bg-[#0D131D] border border-[#222C3E] overflow-hidden cursor-grab active:cursor-grabbing select-none touch-none"
+                  onPointerDown={(e) => {
                     dragStateRef.current = {
                       active: true,
                       startX: e.clientX,
@@ -1438,17 +1486,20 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                       origY: graphPan.y,
                     };
                   }}
-                  onMouseMove={(e) => {
+                  onPointerMove={(e) => {
                     if (!dragStateRef.current.active) return;
                     setGraphPan({
                       x: dragStateRef.current.origX + (e.clientX - dragStateRef.current.startX),
                       y: dragStateRef.current.origY + (e.clientY - dragStateRef.current.startY),
                     });
                   }}
-                  onMouseUp={() => {
+                  onPointerUp={() => {
                     dragStateRef.current.active = false;
                   }}
-                  onMouseLeave={() => {
+                  onPointerCancel={() => {
+                    dragStateRef.current.active = false;
+                  }}
+                  onPointerLeave={() => {
                     dragStateRef.current.active = false;
                   }}
                 >

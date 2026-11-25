@@ -9,6 +9,7 @@ import {
   Star,
 } from 'lucide-react';
 import { NOTE_TEMPLATES, type NoteTemplate } from '../../data/noteTemplates';
+import { haptics } from '../../services/haptics';
 import type { Note } from '../../types/workspace';
 
 interface NotePageTabsBarProps {
@@ -48,12 +49,12 @@ export const NotePageTabsBar = memo(function NotePageTabsBar({
   }, [templateMenuOpen]);
 
   return (
-    <div className="no-print px-2.5 sm:px-4 py-1 sm:py-1.5 border-b border-[#DCE3EC] dark:border-[#1E2738] bg-[#F4F7FB] dark:bg-[#0B1019] flex items-center justify-between gap-2 shrink-0">
+    <div className="no-print px-2.5 sm:px-4 py-1 border-b border-[#DCE3EC] dark:border-[#1E2738] bg-[#F4F7FB]/85 dark:bg-[#0B1019]/85 flex items-center justify-between gap-2 shrink-0">
       {/* Scrollable Page Tabs for Active Subject */}
       <div
         role="tablist"
         aria-label="Pages in this subject"
-        className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0 flex-1 py-0.5"
+        className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0 flex-1"
       >
         {notes.map((page) => {
           const active = page.id === activeNoteId;
@@ -65,7 +66,7 @@ export const NotePageTabsBar = memo(function NotePageTabsBar({
               aria-selected={active}
               onClick={() => onSelectNote(page.id)}
               title={page.title.trim() || 'Untitled'}
-              className={`relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs transition-colors duration-150 active:scale-[0.98] cursor-pointer shrink-0 max-w-[148px] sm:max-w-[196px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+              className={`relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs transition-colors duration-150 active:scale-[0.98] cursor-pointer shrink-0 max-w-[144px] sm:max-w-[196px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
                 active
                   ? 'text-slate-950 dark:text-white font-semibold'
                   : 'text-slate-600 dark:text-slate-400 hover:bg-white/70 dark:hover:bg-[#131B28] hover:text-slate-900 dark:hover:text-slate-100'
@@ -96,10 +97,11 @@ export const NotePageTabsBar = memo(function NotePageTabsBar({
           type="button"
           onClick={onCreateBlankNote}
           title="Add a new blank study page"
-          className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg text-xs font-semibold text-[#2E7D10] dark:text-[#80FF3B] hover:bg-[#E7F4E1] dark:hover:bg-[#142718] active:scale-[0.98] transition-all cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
+          aria-label="New blank study page"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold text-[#2E7D10] dark:text-[#80FF3B] hover:bg-[#E7F4E1] dark:hover:bg-[#142718] active:scale-[0.98] transition-all cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
         >
           <Plus className="w-3.5 h-3.5 shrink-0" />
-          <span>New Page</span>
+          <span className="hidden sm:inline">New</span>
         </button>
       </div>
 
@@ -144,6 +146,7 @@ export const NotePageTabsBar = memo(function NotePageTabsBar({
                     key={tpl.id}
                     type="button"
                     onClick={() => {
+                      haptics.action();
                       onCreateFromTemplate(tpl.id);
                       setTemplateMenuOpen(false);
                     }}

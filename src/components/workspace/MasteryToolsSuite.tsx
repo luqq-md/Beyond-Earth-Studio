@@ -56,8 +56,14 @@ export function FeynmanModeView({
   const recRef = useRef<{ stop: () => void } | null>(null);
 
   useEffect(() => {
-    if (activeNote) setTopic(activeNote.title);
-  }, [activeNote?.id]);
+    if (activeNote?.title?.trim()) setTopic(activeNote.title);
+  }, [activeNote?.id, activeNote?.title]);
+
+  useEffect(() => {
+    return () => {
+      recRef.current?.stop();
+    };
+  }, []);
 
   const noteContext = useMemo(
     () => buildGroundedContext('subject', activeNote, allNotes),
@@ -218,13 +224,17 @@ export function FeynmanModeView({
             <select
               value={topic}
               onChange={(e) => setTopic(e.target.value)}
-              className="w-full px-3.5 py-2 rounded-xl bg-[#F8FAFC] dark:bg-[#131A26] border border-[#DCE3EC] dark:border-[#243044] text-sm text-slate-800 dark:text-slate-100"
+              aria-label="Pick a note topic to teach"
+              className="w-full px-3.5 py-2 rounded-xl bg-[#F8FAFC] dark:bg-[#131A26] border border-[#DCE3EC] dark:border-[#243044] text-sm text-slate-800 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
             >
-              {allNotes.map((n) => (
-                <option key={n.id} value={n.title}>
-                  {n.title}
-                </option>
-              ))}
+              {allNotes.map((n) => {
+                const label = n.title.trim() || 'Untitled Note';
+                return (
+                  <option key={n.id} value={label}>
+                    {label}
+                  </option>
+                );
+              })}
             </select>
           </div>
         </div>
@@ -381,18 +391,25 @@ export function ExamSimulatorView({
   }, [allNotes, selectedSubject]);
 
   useEffect(() => {
-    if (!timerActive || secondsLeft <= 0) return;
+    if (activeSubjectId && !exam) {
+      setSelectedSubjectId(activeSubjectId);
+    }
+  }, [activeSubjectId, exam]);
+
+  useEffect(() => {
+    if (!timerActive) return;
     const id = window.setInterval(() => {
       setSecondsLeft((s) => {
         if (s <= 1) {
           setTimerActive(false);
+          onNotify('Time is up! Submit your exam when ready for AI grading.');
           return 0;
         }
         return s - 1;
       });
     }, 1000);
     return () => clearInterval(id);
-  }, [timerActive, secondsLeft]);
+  }, [timerActive, onNotify]);
 
   const handleStartExam = async () => {
     if (!selectedSubject) return;

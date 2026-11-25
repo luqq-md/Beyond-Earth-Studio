@@ -3,14 +3,30 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
-import { StudentLandingPage } from './components/StudentLandingPage';
-import { WorkspaceShell } from './components/workspace/WorkspaceShell';
 import { AuthProvider } from './context/AuthContext';
 import type { SubjectStarterPack } from './data/starterPacks';
 import type { CenterViewMode } from './types/workspace';
+
+const StudentLandingPage = lazy(() =>
+  import('./components/StudentLandingPage').then((m) => ({ default: m.StudentLandingPage })),
+);
+const WorkspaceShell = lazy(() =>
+  import('./components/workspace/WorkspaceShell').then((m) => ({ default: m.WorkspaceShell })),
+);
+
+function RouteLoadingFallback() {
+  return (
+    <div className="w-full h-dvh flex items-center justify-center bg-[#F8FAFC] dark:bg-[#0B0F17]">
+      <div className="flex items-center gap-2.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+        <span className="w-4 h-4 rounded-full border-2 border-[#3F9E14]/25 dark:border-[#80FF3B]/25 border-t-[#3F9E14] dark:border-t-[#80FF3B] animate-spin" />
+        <span>Loading study space...</span>
+      </div>
+    </div>
+  );
+}
 
 function isWorkspacePath(): boolean {
   if (typeof window === 'undefined') return false;
@@ -70,39 +86,41 @@ function AppContent() {
   }, []);
 
   return (
-    <AnimatePresence mode="wait">
-      {route === 'landing' ? (
-        <motion.div
-          key="landing-view"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.22, ease: 'easeOut' }}
-        >
-          <AppErrorBoundary sectionName="Home Page">
-            <StudentLandingPage onLaunchWorkspace={launchWorkspace} />
-          </AppErrorBoundary>
-        </motion.div>
-      ) : (
-        <motion.div
-          key="workspace-view"
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -8 }}
-          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          className="w-full h-dvh overflow-hidden"
-        >
-          <AppErrorBoundary sectionName="Study Workspace" onReset={returnToLanding}>
-            <WorkspaceShell
-              onBackToHero={returnToLanding}
-              initialView={launchOptions.initialView}
-              initialStarterPackId={launchOptions.starterPackId}
-              onConsumeLaunchOptions={clearLaunchOptions}
-            />
-          </AppErrorBoundary>
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <Suspense fallback={<RouteLoadingFallback />}>
+      <AnimatePresence mode="wait">
+        {route === 'landing' ? (
+          <motion.div
+            key="landing-view"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18, ease: 'easeOut' }}
+          >
+            <AppErrorBoundary sectionName="Home Page">
+              <StudentLandingPage onLaunchWorkspace={launchWorkspace} />
+            </AppErrorBoundary>
+          </motion.div>
+        ) : (
+          <motion.div
+            key="workspace-view"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            className="w-full h-dvh overflow-hidden"
+          >
+            <AppErrorBoundary sectionName="Study Workspace" onReset={returnToLanding}>
+              <WorkspaceShell
+                onBackToHero={returnToLanding}
+                initialView={launchOptions.initialView}
+                initialStarterPackId={launchOptions.starterPackId}
+                onConsumeLaunchOptions={clearLaunchOptions}
+              />
+            </AppErrorBoundary>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </Suspense>
   );
 }
 

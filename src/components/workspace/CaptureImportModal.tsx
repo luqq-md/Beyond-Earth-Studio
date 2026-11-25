@@ -26,8 +26,28 @@ export function CaptureImportModal({
     if (open) {
       setTab(initialTab);
       setError(null);
+    } else {
+      mediaRecorderRef.current?.stop();
+      speechRecRef.current?.stop();
+      setRecording(false);
     }
   }, [open, initialTab]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
+  useEffect(() => {
+    return () => {
+      mediaRecorderRef.current?.stop();
+      speechRecRef.current?.stop();
+    };
+  }, []);
 
   // Scanner state
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -261,7 +281,8 @@ export function CaptureImportModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+            aria-label="Close capture modal"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -325,7 +346,7 @@ export function CaptureImportModal({
                     Upload handwritten notes, textbook page, or whiteboard
                   </p>
                   <p className="text-xs text-slate-500">
-                    Gemini extracts clean text, headings, and converts formulas to LaTeX
+                    AI extracts clean text, headings, and converts formulas to LaTeX
                   </p>
                 </div>
               )}

@@ -14,6 +14,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { aiClient } from '../../services/aiClient';
+import { haptics } from '../../services/haptics';
 import {
   buildAdaptiveExamSchedule,
   computeWeakSpots,
@@ -56,6 +57,11 @@ export function WeakSpotsPlannerView({
   const [selectedSubjectId, setSelectedSubjectId] = useState(
     activeSubjectId || subjects[0]?.id || '',
   );
+
+  useEffect(() => {
+    if (activeSubjectId) setSelectedSubjectId(activeSubjectId);
+  }, [activeSubjectId]);
+
   const subject = subjects.find((s) => s.id === selectedSubjectId) || subjects[0] || null;
 
   const weakSpots = useMemo(
@@ -144,6 +150,7 @@ export function WeakSpotsPlannerView({
 
   const togglePlanTask = (taskId: string) => {
     if (!subject || !aiPlan) return;
+    haptics.soft();
     const next = { ...completedTasks, [taskId]: !completedTasks[taskId] };
     setCompletedTasks(next);
     persistPlan(subject.id, aiPlan, next);
@@ -614,6 +621,12 @@ export function FormulaVaultView({
   );
   const [search, setSearch] = useState('');
 
+  useEffect(() => {
+    if (activeSubjectId && subjectFilter !== 'all') {
+      setSubjectFilter(activeSubjectId);
+    }
+  }, [activeSubjectId]);
+
   const scopedNotes = useMemo(
     () => (subjectFilter === 'all' ? notes : notes.filter((n) => n.subjectId === subjectFilter)),
     [notes, subjectFilter],
@@ -975,7 +988,7 @@ export function ProgressAnalyticsView({
             </h2>
             <span className="text-[11px] text-slate-500">Darker lime = more focused minutes</span>
           </div>
-          <div className="grid grid-cols-7 sm:grid-cols-14 gap-2">
+          <div className="grid grid-cols-7 lg:grid-cols-14 gap-1.5 sm:gap-2">
             {heatmapDays.map((d) => {
               const intensity =
                 d.minutes >= 60

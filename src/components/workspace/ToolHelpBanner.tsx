@@ -50,14 +50,14 @@ export const ToolHelpBanner: React.FC<ToolHelpBannerProps> = ({
 
   return (
     <div className={`no-print ${className}`}>
-      <div className="flex items-center justify-between gap-3 rounded-xl border border-[#E5ECF4] dark:border-[#1E2738] bg-[#F8FAFC]/80 dark:bg-[#111826]/80 px-3 py-1.5">
+      <div className="flex items-center justify-between gap-3 py-1 border-b border-[#E8EEF5] dark:border-[#1B2433]">
         <div className="flex items-center gap-2 min-w-0">
           <HelpCircle className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B] shrink-0" />
-          <p className="text-xs text-[#475569] dark:text-[#94A3B8] truncate">
+          <p className="text-xs text-[#64748B] dark:text-[#94A3B8] truncate">
             <span className="font-semibold text-[#0F172A] dark:text-[#F8FAFC] mr-1.5">
-              {title}:
+              {title}
             </span>
-            <span>{whatItDoes}</span>
+            <span className="hidden sm:inline">· {whatItDoes}</span>
           </p>
         </div>
 
@@ -65,9 +65,9 @@ export const ToolHelpBanner: React.FC<ToolHelpBannerProps> = ({
           type="button"
           onClick={toggle}
           aria-expanded={expanded}
-          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold text-[#2E7D10] dark:text-[#80FF3B] hover:bg-[#E7F4E1] dark:hover:bg-[#142718] transition-colors shrink-0 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
+          className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-[#2E7D10] dark:text-[#80FF3B] hover:bg-[#E7F4E1]/70 dark:hover:bg-[#142718] transition-colors shrink-0 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
         >
-          <span>{expanded ? 'Hide steps' : '3-Step Guide'}</span>
+          <span>{expanded ? 'Hide guide' : 'How it works'}</span>
           {expanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
         </button>
       </div>
@@ -78,8 +78,8 @@ export const ToolHelpBanner: React.FC<ToolHelpBannerProps> = ({
             initial={{ opacity: 0, y: -4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-            className="mt-2 rounded-xl border border-[#DCE3EC] dark:border-[#222C3E] bg-[#F8FAFC] dark:bg-[#121926] px-4 py-3 grid grid-cols-1 sm:grid-cols-3 gap-2.5"
+            transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+            className="mt-2 rounded-xl border border-[#DCE3EC] dark:border-[#222C3E] bg-[#F8FAFC]/90 dark:bg-[#121926]/90 px-4 py-3 grid grid-cols-1 sm:grid-cols-3 gap-2.5"
           >
             {steps.map((step, index) => (
               <li

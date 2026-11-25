@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BookOpen, Download, Layers, Link2, X } from 'lucide-react';
 import { decodeSharedBundle, SharedStudyBundle } from '../../services/workspaceStorage';
 import { LatexBlock, RichMathText } from './LatexBlock';
@@ -25,6 +25,19 @@ export function SharedBundleModal({
   const [pastedLink, setPastedLink] = useState('');
   const [manualBundle, setManualBundle] = useState<SharedStudyBundle | null>(null);
   const [decodeError, setDecodeError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (defaultSubjectId) setTargetSubjectId(defaultSubjectId);
+  }, [defaultSubjectId]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -68,7 +81,8 @@ export function SharedBundleModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+            aria-label="Close shared link modal"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
           >
             <X className="w-4 h-4" />
           </button>
