@@ -773,7 +773,7 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
                 </button>
                 <button
                   type="button"
-                  onClick={() => onLaunchWorkspace({ initialView: 'editor', starterPackId: 'cs-coding' })}
+                  onClick={() => onLaunchWorkspace({ initialView: 'editor', starterPackId: 'cs' })}
                   className="inline-flex items-center gap-1.5 text-slate-800 hover:text-[#3F9E14] hover:underline cursor-pointer"
                 >
                   <Mic className="w-3.5 h-3.5 text-[#3F9E14]" /> Live Lecture &amp; Split PDF

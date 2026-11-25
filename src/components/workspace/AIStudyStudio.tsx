@@ -27,8 +27,10 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { aiClient } from '../../services/aiClient';
 import { buildGroundedContext, scheduleSM2 } from '../../services/workspaceStorage';
+import { computeQuizProgress } from '../../utils/workspaceHelpers';
 import { RichMathText } from './LatexBlock';
 import type {
   ChatMessage,
@@ -260,9 +262,8 @@ export const AIStudyStudio = memo(function AIStudyStudio({
     setStreamingMsgId(null);
   };
 
-  const handleSendChat = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const text = chatInput.trim();
+  const sendChatText = async (rawText: string) => {
+    const text = rawText.trim();
     if (!text || chatBusy) return;
     setChatError(null);
     const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -336,6 +337,11 @@ export const AIStudyStudio = memo(function AIStudyStudio({
       setChatBusy(false);
       setStreamingMsgId(null);
     }
+  };
+
+  const handleSendChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await sendChatText(chatInput);
   };
 
   const handleSummarize = async (modeOverride?: SummaryMode) => {
@@ -476,6 +482,37 @@ export const AIStudyStudio = memo(function AIStudyStudio({
     setStudyIndex((i) => (i + 1) % Math.max(1, activeDeck.length));
   };
 
+  // Keyboard shortcuts while studying flashcards: Space to flip, 1–4 to rate
+  useEffect(() => {
+    if (tab !== 'flashcards' || !currentCard) return;
+    const onCardKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setFlipped((f) => !f);
+      } else if (e.key === '1') {
+        handleRateCard('again');
+      } else if (e.key === '2') {
+        handleRateCard('hard');
+      } else if (e.key === '3') {
+        handleRateCard('good');
+      } else if (e.key === '4') {
+        handleRateCard('easy');
+      }
+    };
+    window.addEventListener('keydown', onCardKey);
+    return () => window.removeEventListener('keydown', onCardKey);
+  }, [tab, currentCard, activeDeck.length]);
+
   const handleGenerateMindMap = async () => {
     if (!groundedContext) {
       setGraphError('Select a note with content to build a concept graph.');
@@ -572,6 +609,15 @@ export const AIStudyStudio = memo(function AIStudyStudio({
 
     return { width, height, positions };
   }, [graphData]);
+
+  const quizProgress = useMemo(
+    () =>
+      computeQuizProgress(
+        quizQuestions.map((q) => q.id),
+        quizAnswers,
+      ),
+    [quizQuestions, quizAnswers],
+  );
 
   const quizScoreStats = useMemo(() => {
     if (!quizSubmitted || quizQuestions.length === 0) return null;
@@ -785,6 +831,27 @@ export const AIStudyStudio = memo(function AIStudyStudio({
               )}
               <div ref={chatEndRef} />
             </div>
+
+            {/* 1-Tap Quick Prompts for instant zero-friction study help */}
+            {messages.length <= 2 && !chatBusy && (
+              <div className="px-2.5 pt-2 pb-1 border-t border-[#EAEFF5] dark:border-[#1B2434] bg-[#FAFBFD] dark:bg-[#0D131C] flex flex-wrap gap-1.5">
+                {[
+                  { label: 'Explain simply', prompt: 'Explain the key ideas in this note simply with an everyday analogy.' },
+                  { label: '3 exam questions', prompt: 'Give me 3 likely exam questions from this note with brief model answers.' },
+                  { label: 'Top exam traps', prompt: 'What are the most common mistakes or exam traps on this topic?' },
+                  { label: 'Memory trick', prompt: 'Create a short, memorable mnemonic or mental shortcut for these concepts.' },
+                ].map((chip) => (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    onClick={() => void sendChatText(chip.prompt)}
+                    className="px-2 py-1 rounded-lg text-[11px] font-medium bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#243044] text-slate-600 dark:text-slate-300 hover:border-[#3F9E14] dark:hover:border-[#80FF3B] hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+            )}
 
             <form
               onSubmit={(e) => void handleSendChat(e)}
@@ -1037,6 +1104,22 @@ export const AIStudyStudio = memo(function AIStudyStudio({
 
             {quizQuestions.length > 0 && (
               <div className="space-y-2.5">
+                {!quizSubmitted && (
+                  <div className="space-y-1 px-0.5">
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                      <span>Progress</span>
+                      <span className="font-mono-tabular font-semibold text-slate-700 dark:text-slate-200">
+                        {quizProgress.answered}/{quizProgress.total} answered ({quizProgress.percent}%)
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className="h-full bg-[#3F9E14] dark:bg-[#80FF3B] transition-all duration-200"
+                        style={{ width: `${quizProgress.percent}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
                 {quizQuestions.map((q, idx) => {
                   const chosen = quizAnswers[q.id] || '';
                   const correct = quizSubmitted ? isAnswerCorrect(q, chosen) : null;
@@ -1183,31 +1266,50 @@ export const AIStudyStudio = memo(function AIStudyStudio({
 
             {currentCard ? (
               <div className="space-y-2.5">
+                {/* Deck Progress Bar */}
+                <div className="h-1 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full bg-[#3F9E14] dark:bg-[#80FF3B] transition-all duration-200"
+                    style={{
+                      width: `${Math.round((((studyIndex % activeDeck.length) + 1) / Math.max(1, activeDeck.length)) * 100)}%`,
+                    }}
+                  />
+                </div>
+
                 <button
                   type="button"
                   onClick={() => setFlipped((f) => !f)}
-                  className="w-full min-h-[190px] rounded-2xl p-4 bg-white dark:bg-[#131A26] border border-[#DCE3EC] dark:border-[#243044] hover:border-[#3F9E14] dark:hover:border-[#80FF3B] transition-all text-left flex flex-col justify-between cursor-pointer"
+                  className="w-full min-h-[190px] rounded-2xl p-4 bg-white dark:bg-[#131A26] border border-[#DCE3EC] dark:border-[#243044] hover:border-[#3F9E14] dark:hover:border-[#80FF3B] transition-colors text-left flex flex-col justify-between cursor-pointer active:scale-[0.99]"
                 >
                   <div className="flex items-center justify-between text-[11px] text-slate-400">
-                    <span className="font-semibold">
+                    <span className={`font-semibold ${flipped ? 'text-[#3F9E14] dark:text-[#80FF3B]' : ''}`}>
                       {flipped ? 'Answer' : currentCard.cardType === 'cloze' ? 'Cloze Deletion' : 'Prompt'}
                     </span>
                     <span className="truncate max-w-[160px]">{currentCard.subtopic}</span>
                   </div>
 
-                  <div className="py-3 text-sm leading-relaxed font-medium text-slate-900 dark:text-white">
-                    {flipped ? (
-                      <RichMathText text={currentCard.back} clozeMode="reveal" />
-                    ) : (
-                      <RichMathText
-                        text={currentCard.front}
-                        clozeMode={currentCard.cardType === 'cloze' ? 'hide' : 'plain'}
-                      />
-                    )}
-                  </div>
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.div
+                      key={`${currentCard.id}-${flipped ? 'back' : 'front'}`}
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      transition={{ duration: 0.14, ease: 'easeOut' }}
+                      className="py-3 text-sm leading-relaxed font-medium text-slate-900 dark:text-white"
+                    >
+                      {flipped ? (
+                        <RichMathText text={currentCard.back} clozeMode="reveal" />
+                      ) : (
+                        <RichMathText
+                          text={currentCard.front}
+                          clozeMode={currentCard.cardType === 'cloze' ? 'hide' : 'plain'}
+                        />
+                      )}
+                    </motion.div>
+                  </AnimatePresence>
 
                   <div className="flex items-center justify-between text-[11px] text-slate-400">
-                    <span>Click to {flipped ? 'see prompt' : 'reveal answer'}</span>
+                    <span>Click or press Space to {flipped ? 'see prompt' : 'reveal'}</span>
                     <span className="font-mono-tabular">
                       EF {currentCard.easeFactor.toFixed(2)} · {currentCard.intervalDays}d
                     </span>
@@ -1217,21 +1319,22 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                 <div className="grid grid-cols-4 gap-1.5">
                   {(
                     [
-                      { id: 'again', label: 'Again', sub: '1d', cls: 'border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30' },
-                      { id: 'hard', label: 'Hard', sub: '0.8x', cls: 'border-amber-200 dark:border-amber-900/60 text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30' },
-                      { id: 'good', label: 'Good', sub: 'SM-2', cls: 'border-emerald-200 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30' },
-                      { id: 'easy', label: 'Easy', sub: '1.3x', cls: 'border-sky-200 dark:border-sky-900/60 text-sky-700 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/30' },
+                      { id: 'again', keyHint: '1', label: 'Again', sub: '1d', cls: 'border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30' },
+                      { id: 'hard', keyHint: '2', label: 'Hard', sub: '0.8x', cls: 'border-amber-200 dark:border-amber-900/60 text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30' },
+                      { id: 'good', keyHint: '3', label: 'Good', sub: 'SM-2', cls: 'border-emerald-200 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30' },
+                      { id: 'easy', keyHint: '4', label: 'Easy', sub: '1.3x', cls: 'border-sky-200 dark:border-sky-900/60 text-sky-700 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/30' },
                     ] as const
                   ).map((btn) => (
                     <button
                       key={btn.id}
                       type="button"
                       onClick={() => handleRateCard(btn.id)}
-                      className={`py-1.5 rounded-xl border bg-white dark:bg-[#131A26] text-center transition-colors cursor-pointer ${btn.cls}`}
+                      title={`Rate "${btn.label}" (shortcut: ${btn.keyHint})`}
+                      className={`py-1.5 rounded-xl border bg-white dark:bg-[#131A26] text-center transition-colors cursor-pointer active:scale-[0.98] ${btn.cls}`}
                     >
                       <span className="block text-xs font-semibold">{btn.label}</span>
                       <span className="block font-mono-tabular text-[10px] opacity-75">
-                        {btn.sub}
+                        {btn.sub} · [{btn.keyHint}]
                       </span>
                     </button>
                   ))}

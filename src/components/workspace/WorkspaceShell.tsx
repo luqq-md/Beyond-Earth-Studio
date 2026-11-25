@@ -491,29 +491,22 @@ export function WorkspaceShell({
   const handleCreateNote = useCallback(
     (subjectIdOverride?: string) => {
       const sid = subjectIdOverride || activeSubjectId || workspace.subjects[0]?.id || 'subj-dsa';
+      const ts = Date.now();
       const newNote: Note = {
-        id: `note-${Date.now()}`,
+        id: `note-${ts}`,
         subjectId: sid,
         folder: 'General Notes',
-        title: 'Untitled Study Note',
-        tags: ['draft'],
+        title: '',
+        tags: [],
         isFavorite: false,
-        blocks: [
-          { id: `b-${Date.now()}-1`, type: 'heading', content: 'Core Concept' },
-          {
-            id: `b-${Date.now()}-2`,
-            type: 'paragraph',
-            content:
-              'Start typing your study notes here. Highlight any phrase for AI explanations, type "/" for slash commands, or drag blocks to reorder.',
-          },
-        ],
+        blocks: [{ id: `b-${ts}-1`, type: 'paragraph', content: '' }],
         splitSource: null,
         updatedAt: new Date().toISOString(),
       };
       setWorkspace((prev) => ({ ...prev, notes: [newNote, ...prev.notes] }));
       navigateWorkspace({ subjectId: sid, noteId: newNote.id, view: 'editor' });
       void syncCloud((t) => cloudWorkspaceApi.saveNote(t, newNote));
-      notify('Created a new note.');
+      notify('Created a blank page.');
     },
     [activeSubjectId, workspace.subjects, navigateWorkspace, syncCloud, notify],
   );
@@ -547,7 +540,10 @@ export function WorkspaceShell({
       const source = workspaceRef.current.notes.find((n) => n.id === noteId);
       if (!source) return;
       const ts = Date.now();
-      const smartTitle = getSmartDuplicateTitle(source.title, workspaceRef.current.notes);
+      const smartTitle = getSmartDuplicateTitle(
+        source.title.trim() || 'Untitled',
+        workspaceRef.current.notes,
+      );
       const copyNote: Note = {
         ...source,
         id: `note-copy-${ts}`,

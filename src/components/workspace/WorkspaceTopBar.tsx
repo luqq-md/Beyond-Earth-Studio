@@ -256,7 +256,7 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
             title="Click to jump to any note or tool (⌘K)"
             className="hidden md:inline-block px-1.5 py-1 rounded-md text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#172030] transition-colors truncate cursor-pointer min-w-0 max-w-[220px] xl:max-w-[300px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
           >
-            {activeView === 'editor' ? activeNote?.title || 'Notes' : activeViewLabel}
+            {activeView === 'editor' ? activeNote?.title?.trim() || 'Untitled' : activeViewLabel}
           </button>
         </nav>
       </div>
@@ -335,9 +335,9 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
               ? `Focus timer running (${formatTimerClock(focusTimer.secondsLeft)}) — click to open controls`
               : 'Pomodoro timer & ambient sounds'
           }
-          className={`inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+          className={`items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
             focusTimer?.running
-              ? 'bg-[#EEF6EA] dark:bg-[#142516] text-[#2E7D10] dark:text-[#80FF3B] font-semibold'
+              ? 'inline-flex bg-[#EEF6EA] dark:bg-[#142516] text-[#2E7D10] dark:text-[#80FF3B] font-semibold'
               : 'hidden lg:inline-flex text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#172030]'
           }`}
         >

@@ -63,7 +63,7 @@ export const NotePageTabsBar = memo(function NotePageTabsBar({
               role="tab"
               aria-selected={active}
               onClick={() => onSelectNote(page.id)}
-              title={page.title}
+              title={page.title.trim() || 'Untitled'}
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs transition-all duration-150 cursor-pointer shrink-0 max-w-[148px] sm:max-w-[190px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
                 active
                   ? 'bg-white dark:bg-[#151E2E] text-slate-950 dark:text-white font-semibold border border-[#DCE3EC] dark:border-[#29364E] shadow-xs'
@@ -75,7 +75,7 @@ export const NotePageTabsBar = memo(function NotePageTabsBar({
               ) : (
                 <FileText className="w-3 h-3 text-slate-400 shrink-0" />
               )}
-              <span className="truncate">{page.title || 'Untitled Page'}</span>
+              <span className="truncate">{page.title.trim() || 'Untitled'}</span>
             </button>
           );
         })}

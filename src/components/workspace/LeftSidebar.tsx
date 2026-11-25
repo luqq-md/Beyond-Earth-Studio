@@ -689,7 +689,7 @@ export const LeftSidebar = memo(function LeftSidebar({
                               className="flex items-center gap-1.5 truncate flex-1 text-left cursor-pointer"
                             >
                               <FolderOpen className="w-3 h-3 text-slate-400 shrink-0" />
-                              <span className="truncate">{note.title}</span>
+                              <span className="truncate">{note.title.trim() || 'Untitled'}</span>
                             </button>
 
                             <div className="flex items-center gap-0.5 shrink-0">

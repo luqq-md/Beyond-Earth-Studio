@@ -333,7 +333,7 @@ export function CommandPalette({
                             isSelected ? 'text-[#3F9E14] dark:text-[#80FF3B]' : 'text-slate-400'
                           }`}
                         />
-                        <span className="truncate font-medium">{n.title}</span>
+                        <span className="truncate font-medium">{n.title.trim() || 'Untitled'}</span>
                       </span>
                       <span className="text-xs text-slate-400 whitespace-nowrap shrink-0">
                         {subjectMap.get(n.subjectId) || n.folder}

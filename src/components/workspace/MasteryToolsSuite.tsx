@@ -15,6 +15,7 @@ import {
   Sparkles,
   Square,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { aiClient } from '../../services/aiClient';
 import { buildGroundedContext } from '../../services/workspaceStorage';
 import { RichMathText } from './LatexBlock';
@@ -244,19 +245,32 @@ export function FeynmanModeView({
               placeholder={`Explain "${topic}" as if teaching a bright 12-year-old without jargon...`}
               className="w-full bg-transparent text-sm leading-relaxed text-slate-800 dark:text-slate-100 resize-none focus:outline-none"
             />
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E5ECF4] dark:border-[#1E2738]">
-              <button
-                type="button"
-                onClick={toggleVoiceDictation}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer transition-colors ${
-                  listening
-                    ? 'bg-red-600 text-white border-red-600'
-                    : 'bg-white dark:bg-[#172030] text-slate-700 dark:text-slate-200 border-[#DCE3EC] dark:border-[#263348]'
-                }`}
-              >
-                {listening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-                <span>{listening ? 'Stop Speaking' : 'Explain by Voice'}</span>
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E5ECF4] dark:border-[#1E2738]">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={toggleVoiceDictation}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer transition-colors ${
+                    listening
+                      ? 'bg-red-600 text-white border-red-600'
+                      : 'bg-white dark:bg-[#172030] text-slate-700 dark:text-slate-200 border-[#DCE3EC] dark:border-[#263348]'
+                  }`}
+                >
+                  {listening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+                  <span>{listening ? 'Stop Speaking' : 'Explain by Voice'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExplanation(
+                      `Think of ${topic || 'this concept'} like finding the fastest route on a map: you always lock in the closest unvisited stop first, then check if going through it creates a shorter path to any neighbor. It only breaks if a road has a negative travel time, because a later path could secretly undo an earlier decision.`,
+                    )
+                  }
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-[#1D283A] transition-colors cursor-pointer"
+                >
+                  Try Sample
+                </button>
+              </div>
 
               <button
                 type="submit"
@@ -272,7 +286,12 @@ export function FeynmanModeView({
 
         {/* Detailed Feedback & Probing Question */}
         {feedback && (
-          <div className="grid md:grid-cols-2 gap-4">
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            className="grid md:grid-cols-2 gap-4"
+          >
             <div className="rounded-2xl p-5 bg-[#F6F8FB] dark:bg-[#131A26] border border-[#DCE3EC] dark:border-[#222C3E] space-y-3">
               <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                 Curious Beginner Response
@@ -318,7 +337,7 @@ export function FeynmanModeView({
                 </ul>
               </div>
             </div>
-          </div>
+          </motion.div>
         )}
       </div>
     </div>
@@ -791,18 +810,40 @@ export function RubricCheckerView() {
           </div>
         )}
 
-        <button
-          type="button"
-          disabled={busy || !draft.trim()}
-          onClick={() => void handleCheck()}
-          className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#3F9E14] dark:bg-[#80FF3B] text-white dark:text-zinc-950 text-xs font-semibold disabled:opacity-45 cursor-pointer"
-        >
-          {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ClipboardCheck className="w-4 h-4" />}
-          <span>{busy ? 'Auditing Against Rubric...' : `Audit Draft & Format ${citationStyle} Citations`}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={busy || !draft.trim()}
+            onClick={() => void handleCheck()}
+            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#3F9E14] dark:bg-[#80FF3B] text-white dark:text-zinc-950 text-xs font-semibold disabled:opacity-45 cursor-pointer"
+          >
+            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ClipboardCheck className="w-4 h-4" />}
+            <span>{busy ? 'Auditing Against Rubric...' : `Audit Draft & Format ${citationStyle} Citations`}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setDraft(
+                'Dijkstra’s algorithm computes shortest paths in weighted graphs by greedily selecting the unsettled vertex with the minimum tentative distance. Using a binary min-heap reduces runtime to O((V + E) log V), making it efficient for sparse road networks. However, because once a node is settled its distance is never reconsidered, negative edge weights can break optimality.',
+              );
+              setRawSources(
+                'Cormen, T. H., Leiserson, C. E., Rivest, R. L., & Stein, C. (2022). Introduction to Algorithms (4th ed.). MIT Press.',
+              );
+            }}
+            className="px-3.5 py-2.5 rounded-xl border border-[#DCE3EC] dark:border-[#243044] text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#172030] transition-colors cursor-pointer"
+          >
+            Try Sample Draft
+          </button>
+        </div>
 
         {result && (
-          <div className="space-y-4">
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            className="space-y-4"
+          >
             <div className="rounded-2xl p-5 bg-[#F6F8FB] dark:bg-[#131A26] border border-[#DCE3EC] dark:border-[#222C3E] flex flex-wrap items-center justify-between gap-4">
               <div className="max-w-2xl">
                 <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -881,7 +922,7 @@ export function RubricCheckerView() {
                 ))}
               </div>
             )}
-          </div>
+          </motion.div>
         )}
       </div>
     </div>

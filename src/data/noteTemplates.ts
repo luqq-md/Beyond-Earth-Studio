@@ -16,19 +16,11 @@ export const NOTE_TEMPLATES: NoteTemplate[] = [
     name: 'Blank Study Page',
     description: 'Clean empty page ready for class notes or brainstorming.',
     folder: 'General Notes',
-    defaultTitle: 'Untitled Study Page',
-    tags: ['notes'],
+    defaultTitle: '',
+    tags: [],
     buildBlocks: () => {
       const ts = Date.now();
-      return [
-        { id: `tpl-${ts}-1`, type: 'heading', content: 'Key Idea' },
-        {
-          id: `tpl-${ts}-2`,
-          type: 'paragraph',
-          content:
-            'Start writing your notes here. Click any block to edit, type "/" for math or AI shortcuts, or highlight any sentence to get an instant explanation.',
-        },
-      ];
+      return [{ id: `tpl-${ts}-1`, type: 'paragraph', content: '' }];
     },
   },
   {

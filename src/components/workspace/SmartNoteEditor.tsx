@@ -42,9 +42,9 @@ import {
 import { NOTE_TEMPLATES, type NoteTemplate } from '../../data/noteTemplates';
 import { aiClient } from '../../services/aiClient';
 import { exportNoteToMarkdown } from '../../services/workspaceStorage';
+import { cycleListIndex, filterSlashCommands } from '../../utils/workspaceHelpers';
 import { LatexBlock, RichMathText } from './LatexBlock';
 import { NotePageTabsBar } from './NotePageTabsBar';
-import { ToolHelpBanner } from './ToolHelpBanner';
 import type { BlockType, Flashcard, Note, NoteBlock, Subject } from '../../types/workspace';
 
 interface SmartNoteEditorProps {
@@ -155,22 +155,22 @@ function formatSeconds(sec: number): string {
 const SLASH_COMMANDS: Array<{
   cmd: string;
   label: string;
-  desc: string;
+  hint: string;
   kind: 'ai' | 'block';
   blockType?: BlockType;
   aiAction?: string;
 }> = [
-  { cmd: '/summarize', label: 'AI Summarize', desc: 'Insert a concise 3-line summary', kind: 'ai', aiAction: 'summarize' },
-  { cmd: '/diagram', label: 'AI Diagram', desc: 'Generate ASCII concept flow diagram', kind: 'ai', aiAction: 'diagram' },
-  { cmd: '/mnemonic', label: 'AI Mnemonic', desc: 'Generate catchy acronym or memory hook', kind: 'ai', aiAction: 'mnemonic' },
-  { cmd: '/quiz', label: 'AI Quick Quiz', desc: 'Insert an inline self-check question', kind: 'ai', aiAction: 'quiz' },
-  { cmd: '/formula', label: 'AI Formula', desc: 'Extract key LaTeX equation', kind: 'ai', aiAction: 'formula' },
-  { cmd: '/heading', label: 'Heading', desc: 'Section header block', kind: 'block', blockType: 'heading' },
-  { cmd: '/checklist', label: 'Checklist', desc: 'Checkable revision item', kind: 'block', blockType: 'checklist' },
-  { cmd: '/callout', label: 'Exam Callout', desc: 'High-priority exam tip box', kind: 'block', blockType: 'callout' },
-  { cmd: '/latex', label: 'LaTeX Equation', desc: 'Rendered math expression', kind: 'block', blockType: 'latex' },
-  { cmd: '/code', label: 'Code Block', desc: 'Monospace syntax snippet', kind: 'block', blockType: 'code' },
-  { cmd: '/table', label: 'Comparison Table', desc: 'Editable structured grid', kind: 'block', blockType: 'table' },
+  { cmd: '/summarize', label: 'AI Summarize', hint: 'Insert a concise 3-line summary', kind: 'ai', aiAction: 'summarize' },
+  { cmd: '/diagram', label: 'AI Diagram', hint: 'Generate ASCII concept flow diagram', kind: 'ai', aiAction: 'diagram' },
+  { cmd: '/mnemonic', label: 'AI Mnemonic', hint: 'Generate catchy acronym or memory hook', kind: 'ai', aiAction: 'mnemonic' },
+  { cmd: '/quiz', label: 'AI Quick Quiz', hint: 'Insert an inline self-check question', kind: 'ai', aiAction: 'quiz' },
+  { cmd: '/formula', label: 'AI Formula', hint: 'Extract key LaTeX equation', kind: 'ai', aiAction: 'formula' },
+  { cmd: '/heading', label: 'Heading', hint: 'Section header block', kind: 'block', blockType: 'heading' },
+  { cmd: '/checklist', label: 'Checklist', hint: 'Checkable revision item', kind: 'block', blockType: 'checklist' },
+  { cmd: '/callout', label: 'Exam Callout', hint: 'High-priority exam tip box', kind: 'block', blockType: 'callout' },
+  { cmd: '/latex', label: 'LaTeX Equation', hint: 'Rendered math expression', kind: 'block', blockType: 'latex' },
+  { cmd: '/code', label: 'Code Block', hint: 'Monospace syntax snippet', kind: 'block', blockType: 'code' },
+  { cmd: '/table', label: 'Comparison Table', hint: 'Editable structured grid', kind: 'block', blockType: 'table' },
 ];
 
 function clampFloatingToolbar(rect: DOMRect) {
@@ -220,9 +220,11 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
   const [pageMenuOpen, setPageMenuOpen] = useState(false);
   const pageMenuRef = useRef<HTMLDivElement | null>(null);
 
-  // Slash command state
+  // Slash command state (keyboard-navigable with Up/Down/Enter/Esc)
   const [slashBlockId, setSlashBlockId] = useState<string | null>(null);
   const [slashFilter, setSlashFilter] = useState('');
+  const [slashSelectedIndex, setSlashSelectedIndex] = useState(0);
+  const [copiedCodeBlockId, setCopiedCodeBlockId] = useState<string | null>(null);
   const [aiBusyLabel, setAiBusyLabel] = useState<string | null>(null);
   const [inlineError, setInlineError] = useState<string | null>(null);
 
@@ -432,19 +434,19 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
   const addBlockOfType = (type: BlockType, afterId: string | null = null) => {
     const id = `blk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const defaults: Record<BlockType, NoteBlock> = {
-      heading: { id, type: 'heading', content: 'New Section Heading' },
+      heading: { id, type: 'heading', content: '' },
       paragraph: { id, type: 'paragraph', content: '' },
-      checklist: { id, type: 'checklist', content: 'Key concept to review', checked: false },
-      callout: { id, type: 'callout', calloutTone: 'exam', content: 'Exam Priority: ' },
-      latex: { id, type: 'latex', content: 'E = mc^2' },
-      code: { id, type: 'code', language: 'typescript', content: '// Paste or type code snippet' },
+      checklist: { id, type: 'checklist', content: '', checked: false },
+      callout: { id, type: 'callout', calloutTone: 'exam', content: '' },
+      latex: { id, type: 'latex', content: '' },
+      code: { id, type: 'code', language: 'typescript', content: '' },
       table: {
         id,
         type: 'table',
-        content: 'Comparison Table',
+        content: '',
         rows: [
-          ['Concept', 'Mechanism', 'Key Takeaway'],
-          ['Item A', 'Description', 'High-yield point'],
+          ['Column 1', 'Column 2', 'Column 3'],
+          ['', '', ''],
         ],
       },
       anchor: {
@@ -457,6 +459,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
       },
     };
     insertBlockAfter(afterId, defaults[type]);
+    setEditingBlockId(id);
   };
 
   const executeSlashCommand = async (
@@ -765,12 +768,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
     }
   };
 
-  const filteredSlash = SLASH_COMMANDS.filter(
-    (c) =>
-      !slashFilter ||
-      c.cmd.includes(slashFilter.toLowerCase()) ||
-      c.label.toLowerCase().includes(slashFilter.toLowerCase()),
-  );
+  const filteredSlash = filterSlashCommands(SLASH_COMMANDS, slashFilter);
 
   const activeYtId = note.splitSource?.kind === 'youtube' ? parseYouTubeId(note.splitSource.url) : null;
   const activePdfUrl =
@@ -895,7 +893,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                 ? 'Switch back to clean formatted math view (click any block to edit)'
                 : 'Open all blocks as raw text editors at once'
             }
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+            className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
               editAllMode
                 ? 'bg-[#EEF6EA] dark:bg-[#142516] text-[#2E7D10] dark:text-[#80FF3B] border-[#C6E4B7] dark:border-[#244329]'
                 : 'bg-white dark:bg-[#161F2E] text-slate-700 dark:text-slate-200 border-[#DCE3EC] dark:border-[#243044] hover:bg-slate-50 dark:hover:bg-[#1D283A]'
@@ -903,12 +901,12 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
           >
             {editAllMode ? (
               <>
-                <Eye className="w-3.5 h-3.5" />
+                <Eye className="w-3.5 h-3.5 shrink-0" />
                 <span>Formatted</span>
               </>
             ) : (
               <>
-                <Pencil className="w-3.5 h-3.5" />
+                <Pencil className="w-3.5 h-3.5 shrink-0" />
                 <span>Edit All</span>
               </>
             )}
@@ -916,33 +914,16 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
 
           <button
             type="button"
-            onClick={() => onOpenCaptureModal('scan')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#161F2E] border border-[#DCE3EC] dark:border-[#243044] hover:bg-slate-50 dark:hover:bg-[#1D283A] transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
-          >
-            <Camera className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B]" />
-            <span>Scan Notes</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenCaptureModal('lecture')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#161F2E] border border-[#DCE3EC] dark:border-[#243044] hover:bg-slate-50 dark:hover:bg-[#1D283A] transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
-          >
-            <Mic className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B]" />
-            <span>Record Lecture</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => setSplitOpen((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+            title="Study alongside a PDF textbook or YouTube lecture"
+            className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
               splitOpen
                 ? 'bg-slate-900 dark:bg-[#80FF3B] text-white dark:text-zinc-950 border-slate-900 dark:border-[#80FF3B]'
                 : 'bg-white dark:bg-[#161F2E] text-slate-700 dark:text-slate-200 border-[#DCE3EC] dark:border-[#243044] hover:bg-slate-50 dark:hover:bg-[#1D283A]'
             }`}
           >
-            <Columns2 className="w-3.5 h-3.5" />
-            <span>{splitOpen ? 'Close Split' : 'Split PDF / Video'}</span>
+            <Columns2 className="w-3.5 h-3.5 shrink-0" />
+            <span>{splitOpen ? 'Close Split' : 'Split View'}</span>
           </button>
         </div>
 
@@ -952,8 +933,8 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
             type="button"
             onClick={() => setPageMenuOpen((v) => !v)}
             aria-expanded={pageMenuOpen}
-            title="Page actions: copy text, duplicate, move subject, print, or delete"
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#161F2E] border border-[#DCE3EC] dark:border-[#243044] hover:bg-slate-50 dark:hover:bg-[#1D283A] transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
+            title="Page actions: scan notes, split view, duplicate, move, print, or delete"
+            className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#161F2E] border border-[#DCE3EC] dark:border-[#243044] hover:bg-slate-50 dark:hover:bg-[#1D283A] transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
           >
             <MoreHorizontal className="w-3.5 h-3.5" />
             <span>Page</span>
@@ -961,7 +942,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
           </button>
 
           {pageMenuOpen && (
-            <div className="absolute right-0 top-full mt-1.5 w-60 max-w-[calc(100vw-1rem)] max-h-[min(70dvh,380px)] overflow-y-auto overscroll-contain rounded-xl border border-[#DCE3EC] dark:border-[#243044] bg-white dark:bg-[#111827] shadow-2xl py-1.5 z-50 text-xs">
+            <div className="absolute right-0 top-full mt-1.5 w-60 max-w-[calc(100vw-1rem)] max-h-[min(70dvh,420px)] overflow-y-auto overscroll-contain rounded-xl border border-[#DCE3EC] dark:border-[#243044] bg-white dark:bg-[#111827] shadow-2xl py-1.5 z-50 text-xs">
                 {onCreateNote && (
                   <button
                     type="button"
@@ -975,6 +956,44 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                     <span>New Blank Page</span>
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSplitOpen((v) => !v);
+                    setPageMenuOpen(false);
+                  }}
+                  className="sm:hidden w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#182233] cursor-pointer"
+                >
+                  <Columns2 className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B]" />
+                  <span>{splitOpen ? 'Close Split PDF / Video' : 'Split PDF / Video'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenCaptureModal('scan');
+                    setPageMenuOpen(false);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#182233] cursor-pointer"
+                >
+                  <Camera className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B]" />
+                  <span>Scan Photo / Handwritten Notes</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenCaptureModal('lecture');
+                    setPageMenuOpen(false);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#182233] cursor-pointer"
+                >
+                  <Mic className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B]" />
+                  <span>Record Lecture Audio</span>
+                </button>
+
+                <div className="my-1 border-t border-[#EEF2F6] dark:border-[#1E293B]" />
 
                 <button
                   type="button"
@@ -1216,26 +1235,21 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
         {/* RIGHT / PRIMARY CANVAS: Compact High-Density Rich Block + LaTeX Editor */}
         <div className="print-only-expand flex-1 min-w-0 overflow-y-auto overscroll-contain px-3.5 sm:px-8 py-4 sm:py-5">
           <div className="max-w-3xl mx-auto space-y-4">
-            <ToolHelpBanner
-              toolId="editor"
-              title="Smart Note Editor"
-              whatItDoes="Write clean notes with headings, math equations, tables, code, and checklists—and let AI explain or turn any highlighted sentence into a flashcard."
-              steps={[
-                'Click any text to type, type "/" on a new line for headings, math, or AI shortcuts, or drag files (.md, .txt, .pdf, photos) right onto this page.',
-                'Highlight any confusing sentence to Explain Simply, Translate, or turn it into a Flashcard in one click.',
-                'Use Split PDF / Video to watch lectures side by side, and Undo/Redo anytime without fear of losing work.',
-              ]}
-            />
-
-            {/* Note Title & Inline Tags */}
+            {/* Note Title & Inline Tags (Light disappearing placeholders when blank) */}
             <div className="space-y-2 border-b border-[#E7EDF5] dark:border-[#1E2738] pb-3">
               <input
                 value={note.title}
                 onChange={(e) =>
                   onUpdateNote({ ...note, title: e.target.value, updatedAt: new Date().toISOString() })
                 }
-                placeholder="Untitled Study Note"
-                className="w-full bg-transparent text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white focus:outline-none"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && note.blocks[0]) {
+                    e.preventDefault();
+                    setEditingBlockId(note.blocks[0].id);
+                  }
+                }}
+                placeholder="Untitled"
+                className="w-full bg-transparent text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white placeholder:text-slate-300 dark:placeholder:text-slate-600 focus:outline-none"
               />
 
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
@@ -1426,16 +1440,70 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
 
                     {block.type === 'heading' && (
                       <input
+                        autoFocus={editingBlockId === block.id}
                         value={block.content}
                         onSelect={(e) => handleTextSelect(block.id, e)}
                         onChange={(e) => updateBlock(block.id, { content: e.target.value })}
-                        placeholder="Section heading..."
-                        className="w-full bg-transparent text-lg font-semibold text-slate-900 dark:text-white pt-2 focus:outline-none"
+                        placeholder="Heading"
+                        className="w-full bg-transparent text-lg font-semibold text-slate-900 dark:text-white placeholder:text-slate-300 dark:placeholder:text-slate-600 pt-2 focus:outline-none"
                       />
                     )}
 
                     {block.type === 'paragraph' && (
-                      editAllMode || editingBlockId === block.id || !block.content.trim() ? (
+                      !block.content.trim() && !editAllMode ? (
+                        /* Clean borderless ghost-placeholder canvas when empty — disappears instantly on first keystroke */
+                        <textarea
+                          autoFocus={editingBlockId === block.id}
+                          rows={3}
+                          value={block.content}
+                          onFocus={() => setEditingBlockId(block.id)}
+                          onBlur={() => {
+                            if (!slashBlockId) setEditingBlockId(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (slashBlockId === block.id && filteredSlash.length > 0) {
+                              if (e.key === 'ArrowDown') {
+                                e.preventDefault();
+                                setSlashSelectedIndex((prev) =>
+                                  cycleListIndex(prev, 1, filteredSlash.length),
+                                );
+                                return;
+                              }
+                              if (e.key === 'ArrowUp') {
+                                e.preventDefault();
+                                setSlashSelectedIndex((prev) =>
+                                  cycleListIndex(prev, -1, filteredSlash.length),
+                                );
+                                return;
+                              }
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                const picked = filteredSlash[slashSelectedIndex] || filteredSlash[0];
+                                if (picked) void executeSlashCommand(block.id, picked);
+                                return;
+                              }
+                              if (e.key === 'Escape') {
+                                e.preventDefault();
+                                setSlashBlockId(null);
+                                return;
+                              }
+                            }
+                          }}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            updateBlock(block.id, { content: v });
+                            if (v.startsWith('/')) {
+                              setSlashBlockId(block.id);
+                              setSlashFilter(v);
+                              setSlashSelectedIndex(0);
+                            } else if (slashBlockId === block.id) {
+                              setSlashBlockId(null);
+                            }
+                          }}
+                          placeholder="Start writing, or type '/' for headings, math, tables, and AI..."
+                          className="w-full bg-transparent text-[15px] leading-relaxed text-slate-800 dark:text-slate-100 placeholder:text-slate-300 dark:placeholder:text-slate-600 resize-none focus:outline-none py-1"
+                        />
+                      ) : editAllMode || editingBlockId === block.id ? (
                         <div className="space-y-1.5 rounded-xl border border-[#DCE3EC] dark:border-[#243044] bg-[#FAFBFD] dark:bg-[#121926] p-2.5">
                           {/* Beginner-friendly 1-Click Formatting Mini-Bar */}
                           <div className="no-print flex flex-wrap items-center justify-between gap-1.5 pb-1.5 border-b border-[#EAEFF5] dark:border-[#1E2738]">
@@ -1512,6 +1580,35 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                                 setEditingBlockId(null);
                               }
                             }}
+                            onKeyDown={(e) => {
+                              if (slashBlockId === block.id && filteredSlash.length > 0) {
+                                if (e.key === 'ArrowDown') {
+                                  e.preventDefault();
+                                  setSlashSelectedIndex((prev) =>
+                                    cycleListIndex(prev, 1, filteredSlash.length),
+                                  );
+                                  return;
+                                }
+                                if (e.key === 'ArrowUp') {
+                                  e.preventDefault();
+                                  setSlashSelectedIndex((prev) =>
+                                    cycleListIndex(prev, -1, filteredSlash.length),
+                                  );
+                                  return;
+                                }
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  const picked = filteredSlash[slashSelectedIndex] || filteredSlash[0];
+                                  if (picked) void executeSlashCommand(block.id, picked);
+                                  return;
+                                }
+                                if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  setSlashBlockId(null);
+                                  return;
+                                }
+                              }
+                            }}
                             onSelect={(e) => handleTextSelect(block.id, e)}
                             onChange={(e) => {
                               const v = e.target.value;
@@ -1519,12 +1616,13 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                               if (v.startsWith('/')) {
                                 setSlashBlockId(block.id);
                                 setSlashFilter(v);
+                                setSlashSelectedIndex(0);
                               } else if (slashBlockId === block.id) {
                                 setSlashBlockId(null);
                               }
                             }}
-                            placeholder="Write notes, highlight text for AI tools, or type '/' for slash commands..."
-                            className="w-full bg-transparent text-[15px] leading-relaxed text-slate-800 dark:text-slate-100 resize-none focus:outline-none"
+                            placeholder="Start writing, or type '/' for commands..."
+                            className="w-full bg-transparent text-[15px] leading-relaxed text-slate-800 dark:text-slate-100 placeholder:text-slate-300 dark:placeholder:text-slate-600 resize-none focus:outline-none"
                           />
                         </div>
                       ) : (
@@ -1573,7 +1671,8 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                             }}
                             onSelect={(e) => handleTextSelect(block.id, e)}
                             onChange={(e) => updateBlock(block.id, { content: e.target.value })}
-                            className={`flex-1 bg-transparent text-sm py-0.5 focus:outline-none ${
+                            placeholder="To-do or revision item..."
+                            className={`flex-1 bg-transparent text-sm py-0.5 placeholder:text-slate-300 dark:placeholder:text-slate-600 focus:outline-none ${
                               block.checked
                                 ? 'line-through text-slate-400'
                                 : 'text-slate-800 dark:text-slate-200'
@@ -1621,7 +1720,8 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                             }}
                             onSelect={(e) => handleTextSelect(block.id, e)}
                             onChange={(e) => updateBlock(block.id, { content: e.target.value })}
-                            className="flex-1 bg-transparent text-sm leading-relaxed text-slate-800 dark:text-slate-100 resize-none focus:outline-none"
+                            placeholder="Write an exam tip, key rule, or warning..."
+                            className="flex-1 bg-transparent text-sm leading-relaxed text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 resize-none focus:outline-none"
                           />
                         ) : (
                           <div
@@ -1655,12 +1755,19 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
 
                     {block.type === 'latex' && (
                       <div className="rounded-xl border border-[#DCE3EC] dark:border-[#222C3E] bg-[#F8FAFC] dark:bg-[#121926] p-4 space-y-2">
-                        <LatexBlock expression={block.content} />
+                        {block.content.trim() ? (
+                          <LatexBlock expression={block.content} />
+                        ) : (
+                          <div className="text-center py-2 text-xs text-slate-400 dark:text-slate-500 italic">
+                            Type a LaTeX equation below to preview it live (e.g. E = mc^2)
+                          </div>
+                        )}
                         <input
+                          autoFocus={editingBlockId === block.id}
                           value={block.content}
                           onChange={(e) => updateBlock(block.id, { content: e.target.value })}
                           placeholder="LaTeX expression e.g. \int_0^\infty e^{-x^2} dx = \frac{\sqrt{\pi}}{2}"
-                          className="no-print w-full bg-white dark:bg-[#0D131D] border border-[#E2E8F0] dark:border-[#243044] rounded-lg px-3 py-1.5 font-mono text-xs text-slate-700 dark:text-slate-300 focus:outline-none focus:border-[#3F9E14]"
+                          className="no-print w-full bg-white dark:bg-[#0D131D] border border-[#E2E8F0] dark:border-[#243044] rounded-lg px-3 py-1.5 font-mono text-xs text-slate-700 dark:text-slate-300 placeholder:text-slate-400 focus:outline-none focus:border-[#3F9E14]"
                         />
                       </div>
                     )}
@@ -1669,24 +1776,49 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                       <div className="rounded-xl border border-slate-800 bg-[#0D1117] text-slate-100 overflow-hidden">
                         <div className="px-3.5 py-1.5 border-b border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
                           <span className="font-mono">{block.language || 'code'}</span>
-                          <select
-                            value={block.language || 'typescript'}
-                            onChange={(e) => updateBlock(block.id, { language: e.target.value })}
-                            className="no-print bg-transparent text-slate-400 focus:outline-none cursor-pointer"
-                          >
-                            <option value="typescript">typescript</option>
-                            <option value="python">python</option>
-                            <option value="cpp">cpp</option>
-                            <option value="sql">sql</option>
-                            <option value="text">diagram</option>
-                          </select>
+                          <div className="no-print flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void navigator.clipboard?.writeText(block.content);
+                                setCopiedCodeBlockId(block.id);
+                                setTimeout(() => setCopiedCodeBlockId(null), 1600);
+                              }}
+                              className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-white transition-colors cursor-pointer"
+                            >
+                              {copiedCodeBlockId === block.id ? (
+                                <>
+                                  <Check className="w-3 h-3 text-[#80FF3B]" />
+                                  <span className="text-[#80FF3B]">Copied</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3 h-3" />
+                                  <span>Copy</span>
+                                </>
+                              )}
+                            </button>
+                            <select
+                              value={block.language || 'typescript'}
+                              onChange={(e) => updateBlock(block.id, { language: e.target.value })}
+                              className="bg-transparent text-slate-400 focus:outline-none cursor-pointer"
+                            >
+                              <option value="typescript">typescript</option>
+                              <option value="python">python</option>
+                              <option value="cpp">cpp</option>
+                              <option value="sql">sql</option>
+                              <option value="text">diagram</option>
+                            </select>
+                          </div>
                         </div>
                         <textarea
+                          autoFocus={editingBlockId === block.id}
                           rows={Math.max(3, block.content.split('\n').length + 1)}
                           value={block.content}
                           onChange={(e) => updateBlock(block.id, { content: e.target.value })}
+                          placeholder="// Write or paste your code snippet..."
                           spellCheck={false}
-                          className="w-full p-3.5 bg-transparent font-mono text-xs leading-relaxed text-emerald-300 resize-none focus:outline-none"
+                          className="w-full p-3.5 bg-transparent font-mono text-xs leading-relaxed text-emerald-300 placeholder:text-slate-600 resize-none focus:outline-none"
                         />
                       </div>
                     )}
@@ -1697,7 +1829,8 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                           <input
                             value={block.content}
                             onChange={(e) => updateBlock(block.id, { content: e.target.value })}
-                            className="bg-transparent text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none"
+                            placeholder="Table title..."
+                            className="bg-transparent text-xs font-semibold text-slate-700 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none"
                           />
                           <button
                             type="button"
@@ -1731,6 +1864,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                                     >
                                       <input
                                         value={cell}
+                                        placeholder={rIdx === 0 ? `Header ${cIdx + 1}` : 'Enter value...'}
                                         onChange={(e) => {
                                           const nextRows = block.rows!.map((r, ri) =>
                                             ri === rIdx
@@ -1739,7 +1873,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                                           );
                                           updateBlock(block.id, { rows: nextRows });
                                         }}
-                                        className="w-full bg-transparent text-slate-800 dark:text-slate-200 focus:outline-none"
+                                        className="w-full bg-transparent text-slate-800 dark:text-slate-200 placeholder:text-slate-300 dark:placeholder:text-slate-600 focus:outline-none"
                                       />
                                     </td>
                                   ))}
@@ -1764,30 +1898,42 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                       </button>
                     )}
 
-                    {/* Floating Slash Command Menu */}
+                    {/* Floating Slash Command Menu (Keyboard-navigable with ↑ / ↓ / Enter / Esc) */}
                     {slashBlockId === block.id && filteredSlash.length > 0 && (
                       <div className="no-print absolute left-0 top-full mt-1 z-30 w-72 max-w-[calc(100vw-2rem)] max-h-[min(55dvh,280px)] overflow-y-auto overscroll-contain rounded-xl bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#263348] shadow-xl p-1.5 space-y-0.5">
-                        <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                          Slash Commands
+                        <div className="px-2.5 py-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                          <span>Slash Commands</span>
+                          <span className="font-mono normal-case text-[10px]">↑↓ · ↵</span>
                         </div>
-                        {filteredSlash.map((item) => (
-                          <button
-                            key={item.cmd}
-                            type="button"
-                            onClick={() => void executeSlashCommand(block.id, item)}
-                            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left hover:bg-slate-100 dark:hover:bg-[#1D283A] cursor-pointer"
-                          >
-                            <div>
-                              <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                                {item.label}
+                        {filteredSlash.map((item, idx) => {
+                          const active = idx === slashSelectedIndex;
+                          return (
+                            <button
+                              key={item.cmd}
+                              type="button"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onMouseEnter={() => setSlashSelectedIndex(idx)}
+                              onClick={() => void executeSlashCommand(block.id, item)}
+                              className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-[#EEF6EA] dark:bg-[#152518] text-slate-950 dark:text-white'
+                                  : 'hover:bg-slate-100 dark:hover:bg-[#1D283A]'
+                              }`}
+                            >
+                              <div>
+                                <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                                  {item.label}
+                                </div>
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                                  {item.hint}
+                                </div>
                               </div>
-                              <div className="text-[11px] text-slate-500">{item.desc}</div>
-                            </div>
-                            <span className="font-mono text-[10px] text-[#3F9E14] dark:text-[#80FF3B]">
-                              {item.cmd}
-                            </span>
-                          </button>
-                        ))}
+                              <span className="font-mono text-[10px] text-[#3F9E14] dark:text-[#80FF3B] shrink-0">
+                                {item.cmd}
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
                     )}
                   </div>

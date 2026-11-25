@@ -370,6 +370,7 @@ export function Hero3DCanvas({
       characterAnchor.position.y = getHillHeightAt(shiftX, 0.15);
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      renderer.render(scene, camera);
     };
     handleResize();
     window.addEventListener('resize', handleResize);
@@ -389,6 +390,7 @@ export function Hero3DCanvas({
     // =========================================================================
     let disposed = false;
     let frameId = 0;
+    let timeoutId = 0;
     let lastTime = performance.now();
     let elapsed = 0;
     let camSectionOffsetX = 0;
@@ -404,13 +406,13 @@ export function Hero3DCanvas({
         }
         const state = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
         if (state === gl.UNSIGNALED) {
-          frameId = window.setTimeout(poll, 5);
+          timeoutId = window.setTimeout(poll, 5);
         } else {
           if (sync) gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 80);
+          timeoutId = window.setTimeout(cb, 80);
         }
       };
-      frameId = window.setTimeout(poll, 5);
+      timeoutId = window.setTimeout(poll, 5);
     }
 
     function tick() {
@@ -486,18 +488,22 @@ export function Hero3DCanvas({
       renderer.render(scene, camera);
 
       if (isSoftwareGl) {
-        afterDraw(tick);
+        afterDraw(() => {
+          if (!disposed) {
+            frameId = requestAnimationFrame(tick);
+          }
+        });
       } else {
         frameId = requestAnimationFrame(tick);
       }
     }
 
-    tick();
+    frameId = requestAnimationFrame(tick);
 
     return () => {
       disposed = true;
       cancelAnimationFrame(frameId);
-      clearTimeout(frameId);
+      clearTimeout(timeoutId);
       swapCharacterRef.current = null;
       window.removeEventListener('pointermove', handlePointerMove);
       document.removeEventListener('mouseleave', handlePointerLeave);
