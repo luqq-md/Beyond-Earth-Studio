@@ -160,7 +160,7 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
             aria-expanded={leftOpen}
             title={leftOpen ? 'Hide Study Tools & Subjects' : 'Open Study Tools & Subjects'}
             aria-label={leftOpen ? 'Hide Study Tools and Subjects' : 'Open Study Tools and Subjects'}
-            className={`group inline-flex items-center gap-1.5 h-8 px-2 rounded-lg border text-xs font-semibold cursor-pointer transition-all duration-150 active:scale-95 shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+            className={`group inline-flex items-center justify-center gap-1.5 h-9 min-w-[36px] sm:h-8 sm:min-w-0 px-2 rounded-lg border text-xs font-semibold cursor-pointer transition-all duration-150 active:scale-95 shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
               leftOpen
                 ? 'border-[#B9E2A8] dark:border-[#26462A] bg-[#EEF7EA] dark:bg-[#132316] text-slate-900 dark:text-white shadow-2xs'
                 : 'border-[#DCE3EC] dark:border-[#222C3E] bg-[#F8FAFC] dark:bg-[#131A26] text-slate-700 dark:text-slate-200 hover:border-[#3F9E14]/60 dark:hover:border-[#80FF3B]/50 hover:bg-white dark:hover:bg-[#182233]'
@@ -185,7 +185,7 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
             }}
             title={`${backTooltip} (Alt + ←)`}
             aria-label={backTooltip}
-            className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded-md text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-[#1D2738] hover:text-slate-950 dark:hover:text-white transition-all duration-150 cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1 h-8 min-w-[32px] sm:h-7 sm:min-w-0 px-1.5 sm:px-2 rounded-md text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-[#1D2738] hover:text-slate-950 dark:hover:text-white transition-all duration-150 cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] whitespace-nowrap"
           >
             <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden md:inline">
@@ -414,7 +414,7 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
             aria-expanded={moreMenuOpen}
             aria-label="More workspace tools"
             title="Export, Zen Mode, Welcome Guide & Shortcuts"
-            className={`p-1.5 rounded-lg cursor-pointer active:scale-90 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+            className={`inline-flex items-center justify-center w-9 h-9 sm:w-8 sm:h-8 rounded-lg cursor-pointer active:scale-90 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
               moreMenuOpen
                 ? 'bg-slate-100 dark:bg-[#172030] text-slate-950 dark:text-white'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#172030]'
@@ -707,7 +707,7 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
                 ? 'Hide AI Study Buddy and Chatbot'
                 : 'Open AI Study Buddy and Chatbot'
             }
-            className={`group inline-flex items-center gap-1.5 h-8 px-2 md:px-2.5 rounded-lg border text-xs font-semibold cursor-pointer transition-all duration-150 active:scale-95 shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+            className={`group inline-flex items-center justify-center gap-1.5 h-9 min-w-[36px] sm:h-8 sm:min-w-0 px-2 md:px-2.5 rounded-lg border text-xs font-semibold cursor-pointer transition-all duration-150 active:scale-95 shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
               rightOpen
                 ? 'border-slate-900 dark:border-[#80FF3B]/50 bg-slate-900 dark:bg-[#142516] text-white dark:text-[#80FF3B] shadow-2xs'
                 : 'border-[#B9E2A8] dark:border-[#26462A] bg-[#EEF7EA] dark:bg-[#132018] text-slate-900 dark:text-slate-100 hover:border-[#3F9E14] dark:hover:border-[#80FF3B] hover:bg-[#E4F4DD] dark:hover:bg-[#182B1E]'

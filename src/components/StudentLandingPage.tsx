@@ -257,14 +257,14 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
           mascotShiftX={1.25}
         />
 
-        {/* Measured Contrast Scrim protecting left typography over sunlit alpine hill */}
+        {/* Measured Contrast Scrim protecting left typography while keeping the sunlit 3D Yeti vibrant */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-950/82 via-slate-950/55 to-slate-950/20 sm:to-transparent"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-950/84 via-slate-950/52 to-slate-950/12 sm:to-transparent"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-slate-950/65 to-transparent"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-slate-950/60 to-transparent"
         />
 
         {/* Hero Foreground Copy & Primary CTA */}
@@ -305,17 +305,24 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
               </a>
             </div>
 
-            <div className="pt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-200/85">
-              <span>Smart Notes &amp; LaTeX</span>
-              <span aria-hidden="true">·</span>
-              <span>Step-by-Step Solver</span>
-              <span aria-hidden="true">·</span>
-              <span>AI Study Buddy</span>
-              <span aria-hidden="true">·</span>
-              <span>1-Page Cheat Sheets</span>
-              <span aria-hidden="true">·</span>
-              <span>No Account Required to Try</span>
-            </div>
+            <ul className="pt-2 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-slate-200/90">
+              <li className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#80FF3B] shrink-0" />
+                <span>Smart Notes &amp; LaTeX</span>
+              </li>
+              <li className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#80FF3B] shrink-0" />
+                <span>Step-by-Step Solver</span>
+              </li>
+              <li className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#80FF3B] shrink-0" />
+                <span>AI Study Buddy</span>
+              </li>
+              <li className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#80FF3B] shrink-0" />
+                <span>No Sign-Up Needed</span>
+              </li>
+            </ul>
           </div>
         </div>
       </section>

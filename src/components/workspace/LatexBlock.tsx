@@ -32,7 +32,7 @@ export const LatexBlock = memo(function LatexBlock({
 
   return (
     <div
-      className={`max-w-full overflow-x-auto py-1 text-[0.88rem] sm:text-base text-slate-900 dark:text-slate-100 [&_.katex-display]:my-1 [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_.katex-display]:px-1 ${className}`}
+      className={`w-full max-w-full overflow-x-auto overscroll-x-contain py-1 text-[0.82rem] sm:text-[0.95rem] text-slate-900 dark:text-slate-100 [&_.katex-display]:my-1 [&_.katex-display]:w-max [&_.katex-display]:min-w-full [&_.katex-display]:px-1.5 ${className}`}
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );

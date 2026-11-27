@@ -30,8 +30,13 @@ import { ActionToast, type ToastItem } from './ActionToast';
 import { AIStudyStudio } from './AIStudyStudio';
 import { FocusSoundboardModal, type FocusTimerSnapshot } from './FocusSoundboardModal';
 import {
+  computeWorkspaceLayoutMode,
   evaluateSessionChecklist,
+  getDefaultPaneState,
   pickNextActiveNoteId,
+  WORKSPACE_MEDIUM_MIN_WIDTH,
+  WORKSPACE_WIDE_MIN_WIDTH,
+  type WorkspaceLayoutMode,
 } from '../../utils/workspaceHelpers';
 import { LeftSidebar } from './LeftSidebar';
 import { NextStepCoachBar, type StudyCoachStep } from './NextStepCoachBar';
@@ -136,11 +141,9 @@ function loadTrashedNotes(): TrashedNoteEntry[] {
   }
 }
 
-const DESKTOP_DOCK_MIN_WIDTH = 1120;
-
-function readInitialDesktop(): boolean {
-  if (typeof window === 'undefined') return true;
-  return window.innerWidth >= DESKTOP_DOCK_MIN_WIDTH;
+function readInitialLayoutMode(): WorkspaceLayoutMode {
+  if (typeof window === 'undefined') return 'wide';
+  return computeWorkspaceLayoutMode(window.innerWidth);
 }
 
 export function WorkspaceShell({
@@ -157,10 +160,16 @@ export function WorkspaceShell({
   const [activeNoteId, setActiveNoteId] = useState<string>(() => workspace.notes[0]?.id || '');
   const [activeView, setActiveView] = useState<CenterViewMode>(initialView || 'editor');
 
-  // Responsive breakpoint + collapsible panes / mobile drawers
-  const [isDesktop, setIsDesktop] = useState<boolean>(readInitialDesktop);
-  const [leftOpen, setLeftOpen] = useState<boolean>(readInitialDesktop);
-  const [rightOpen, setRightOpen] = useState<boolean>(readInitialDesktop);
+  // 3-tier responsive layout: compact (<1024px drawers), medium (1024–1359px left docked + right drawer), wide (>=1360px both docked)
+  const [layoutMode, setLayoutMode] = useState<WorkspaceLayoutMode>(readInitialLayoutMode);
+  const [leftOpen, setLeftOpen] = useState<boolean>(
+    () => getDefaultPaneState(readInitialLayoutMode()).leftOpen,
+  );
+  const [rightOpen, setRightOpen] = useState<boolean>(
+    () => getDefaultPaneState(readInitialLayoutMode()).rightOpen,
+  );
+  const leftDocked = layoutMode !== 'compact';
+  const rightDocked = layoutMode === 'wide';
   const [zenMode, setZenMode] = useState(false);
   const [atmosphere, setAtmosphere] = useState<StudyAtmosphereId>(() => loadStudyAtmosphere());
   const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(() => haptics.isEnabled());
@@ -327,23 +336,27 @@ export function WorkspaceShell({
     [activeNoteId, navigateWorkspace],
   );
 
-  // Responsive viewport listener (both matchMedia & window resize) for reliable tablet/mobile drawer switching
+  // 3-tier responsive viewport listener for phones, portrait/landscape tablets, laptops, and monitors
   useEffect(() => {
-    const mq = window.matchMedia(`(min-width: ${DESKTOP_DOCK_MIN_WIDTH}px)`);
+    const mqMedium = window.matchMedia(`(min-width: ${WORKSPACE_MEDIUM_MIN_WIDTH}px)`);
+    const mqWide = window.matchMedia(`(min-width: ${WORKSPACE_WIDE_MIN_WIDTH}px)`);
     const syncViewport = () => {
-      const nextDesktop = window.innerWidth >= DESKTOP_DOCK_MIN_WIDTH;
-      setIsDesktop((prev) => {
-        if (prev === nextDesktop) return prev;
-        setLeftOpen(nextDesktop);
-        setRightOpen(nextDesktop);
-        return nextDesktop;
+      const nextMode = computeWorkspaceLayoutMode(window.innerWidth);
+      setLayoutMode((prev) => {
+        if (prev === nextMode) return prev;
+        const defaults = getDefaultPaneState(nextMode);
+        setLeftOpen(defaults.leftOpen);
+        setRightOpen(defaults.rightOpen);
+        return nextMode;
       });
     };
     syncViewport();
-    mq.addEventListener('change', syncViewport);
+    mqMedium.addEventListener('change', syncViewport);
+    mqWide.addEventListener('change', syncViewport);
     window.addEventListener('resize', syncViewport, { passive: true });
     return () => {
-      mq.removeEventListener('change', syncViewport);
+      mqMedium.removeEventListener('change', syncViewport);
+      mqWide.removeEventListener('change', syncViewport);
       window.removeEventListener('resize', syncViewport);
     };
   }, []);
@@ -475,16 +488,17 @@ export function WorkspaceShell({
         else if (tourOpen) setTourOpen(false);
         else if (captureModal.open) setCaptureModal((prev) => ({ ...prev, open: false }));
         else if (shareModal.open) setShareModal({ open: false, bundle: null });
-        else if (!isDesktop && (leftOpen || rightOpen)) {
-          setLeftOpen(false);
-          setRightOpen(false);
+        else if ((!leftDocked && leftOpen) || (!rightDocked && rightOpen)) {
+          if (!leftDocked) setLeftOpen(false);
+          if (!rightDocked) setRightOpen(false);
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
-    isDesktop,
+    leftDocked,
+    rightDocked,
     leftOpen,
     rightOpen,
     paletteOpen,
@@ -1075,10 +1089,10 @@ export function WorkspaceShell({
     (keyword: string) => {
       setActiveView('editor');
       setHighlightedKeyword(keyword);
-      if (!isDesktop) setRightOpen(false);
+      if (!rightDocked) setRightOpen(false);
       window.setTimeout(() => setHighlightedKeyword(null), 5000);
     },
-    [isDesktop],
+    [rightDocked],
   );
 
   const handleImportStarterPack = useCallback(
@@ -1175,10 +1189,10 @@ export function WorkspaceShell({
     (studioTab: StudioTabId) => {
       if (zenMode) setZenMode(false);
       setRightOpen(true);
-      if (!isDesktop) setLeftOpen(false);
+      if (!leftDocked) setLeftOpen(false);
       setRequestedStudioTab({ tab: studioTab, nonce: Date.now() });
     },
-    [isDesktop, zenMode],
+    [leftDocked, zenMode],
   );
 
   // Live interactive Study Roadmap checklist driven by genuine session actions (never stale 4/4 on arrival)
@@ -1277,23 +1291,21 @@ export function WorkspaceShell({
   const handleToggleLeft = useCallback(() => {
     haptics.tap();
     setLeftOpen((v) => !v);
-    if (!isDesktop) setRightOpen(false);
-  }, [isDesktop]);
+    if (!rightDocked) setRightOpen(false);
+  }, [rightDocked]);
 
   const handleToggleRight = useCallback(() => {
     haptics.tap();
     setRightOpen((v) => !v);
-    if (!isDesktop) setLeftOpen(false);
-  }, [isDesktop]);
+    if (!leftDocked) setLeftOpen(false);
+  }, [leftDocked]);
 
   const handleCloseLeftDrawer = useCallback(() => setLeftOpen(false), []);
   const handleCloseRightDrawer = useCallback(() => setRightOpen(false), []);
   const handleCloseMobileDrawers = useCallback(() => {
-    if (!isDesktop) {
-      setLeftOpen(false);
-      setRightOpen(false);
-    }
-  }, [isDesktop]);
+    if (!leftDocked) setLeftOpen(false);
+    if (!rightDocked) setRightOpen(false);
+  }, [leftDocked, rightDocked]);
 
   const handleChangeAtmosphere = useCallback((next: StudyAtmosphereId) => {
     setAtmosphere(next);
@@ -1444,8 +1456,8 @@ export function WorkspaceShell({
       streakDays={workspace.profile.streakDays}
       xp={workspace.profile.xp}
       trashCount={trashedNotes.length}
-      isDrawer={!isDesktop}
-      onCloseDrawer={!isDesktop ? handleCloseLeftDrawer : undefined}
+      isDrawer={!leftDocked}
+      onCloseDrawer={!leftDocked ? handleCloseLeftDrawer : undefined}
       onSelectNote={handleSelectNoteEditor}
       onSelectSubject={handleSelectSubject}
       onCreateNote={handleCreateNote}
@@ -1471,9 +1483,9 @@ export function WorkspaceShell({
       activeSubject={activeSubject}
       allNotes={workspace.notes}
       flashcards={workspace.flashcards}
-      isDrawer={!isDesktop}
+      isDrawer={!rightDocked}
       requestedTab={requestedStudioTab}
-      onCloseDrawer={!isDesktop ? handleCloseRightDrawer : undefined}
+      onCloseDrawer={!rightDocked ? handleCloseRightDrawer : undefined}
       onInsertBlock={handleStudioInsertBlock}
       onAddFlashcards={handleAddFlashcards}
       onUpdateFlashcard={handleStudioUpdateFlashcard}
@@ -1544,11 +1556,11 @@ export function WorkspaceShell({
         )}
       </AnimatePresence>
 
-      {/* Main 3-Pane Body (Desktop Docked + Mobile/Tablet Slide-Over Drawers) */}
+      {/* Main 3-Pane Body (Responsive Docked Panes + Smooth Compositor Slide-Over Drawers) */}
       <div className="relative z-10 flex-1 flex min-h-0 overflow-hidden">
-        {/* Desktop Left Sidebar */}
+        {/* Docked Left Sidebar (>= 1024px: Landscape Tablets, Laptops & Monitors) */}
         <AnimatePresence initial={false}>
-          {!zenMode && isDesktop && leftOpen && (
+          {!zenMode && leftDocked && leftOpen && (
             <motion.div
               key="desktop-left-sidebar"
               initial={{ width: 0, opacity: 0 }}
@@ -1562,8 +1574,8 @@ export function WorkspaceShell({
           )}
         </AnimatePresence>
 
-        {/* Mobile/Tablet Left Slide-Over Drawer */}
-        {!zenMode && !isDesktop && (
+        {/* Compact Left Slide-Over Drawer (< 1024px: Phones & Portrait Tablets) */}
+        {!zenMode && !leftDocked && (
           <>
             <div
               onClick={handleCloseLeftDrawer}
@@ -1589,9 +1601,9 @@ export function WorkspaceShell({
           <Suspense fallback={<ViewChunkFallback />}>
             <motion.div
               key={activeView}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.11, ease: [0.16, 1, 0.3, 1] }}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
               className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden"
             >
                 {activeView === 'editor' && (
@@ -1708,9 +1720,9 @@ export function WorkspaceShell({
           </Suspense>
         </main>
 
-        {/* Desktop Right AI Study Studio */}
+        {/* Docked Right AI Study Studio (>= 1360px: Wide Laptops & Monitors) */}
         <AnimatePresence initial={false}>
-          {!zenMode && isDesktop && rightOpen && (
+          {!zenMode && rightDocked && rightOpen && (
             <motion.div
               key="desktop-right-studio"
               initial={{ width: 0, opacity: 0 }}
@@ -1724,8 +1736,8 @@ export function WorkspaceShell({
           )}
         </AnimatePresence>
 
-        {/* Mobile/Tablet Right Slide-Over Drawer */}
-        {!zenMode && !isDesktop && (
+        {/* Slide-Over Right AI Study Studio Drawer (< 1360px: Phones, Tablets & 1280px Laptops) */}
+        {!zenMode && !rightDocked && (
           <>
             <div
               onClick={handleCloseRightDrawer}

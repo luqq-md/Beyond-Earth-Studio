@@ -202,7 +202,7 @@ export function WeakSpotsPlannerView({
   );
 
   return (
-    <div className="flex-1 overflow-y-auto px-5 sm:px-9 py-6 bg-white dark:bg-[#0E141E]">
+    <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-5 sm:py-6 bg-[var(--be-env-paper)] transition-colors duration-300">
       <div className="max-w-5xl mx-auto space-y-6">
         <ToolHelpBanner
           toolId="weak-spots"
@@ -654,7 +654,7 @@ export function FormulaVaultView({
   }, [scopedNotes, kindFilter, search]);
 
   return (
-    <div className="print-only-expand flex-1 overflow-y-auto px-5 sm:px-10 py-7 bg-white dark:bg-[#0E141E]">
+    <div className="print-only-expand flex-1 overflow-y-auto px-4 sm:px-8 py-5 sm:py-6 bg-[var(--be-env-paper)] transition-colors duration-300">
       <div className="max-w-5xl mx-auto space-y-6">
         <ToolHelpBanner
           toolId="vault"
@@ -865,7 +865,7 @@ export function ProgressAnalyticsView({
   }, [subjects, quizAttempts, flashcards]);
 
   return (
-    <div className="flex-1 overflow-y-auto px-5 sm:px-10 py-7 bg-white dark:bg-[#0E141E]">
+    <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-5 sm:py-6 bg-[var(--be-env-paper)] transition-colors duration-300">
       <div className="max-w-5xl mx-auto space-y-7">
         <ToolHelpBanner
           toolId="analytics"

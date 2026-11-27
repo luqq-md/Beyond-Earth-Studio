@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import {
   addTableColumn,
   computeQuizProgress,
+  computeWorkspaceLayoutMode,
   cycleListIndex,
   estimateTextareaRows,
   evaluateSessionChecklist,
   filterSlashCommands,
   formatTimerClock,
+  getDefaultPaneState,
   isInteractiveClickElement,
   pickNextActiveNoteId,
   pruneActivePulses,
@@ -179,6 +181,38 @@ describe('workspaceHelpers', () => {
       pruned.map((p) => p.id),
       [3, 4, 5],
     );
+  });
+
+  it('computeWorkspaceLayoutMode and getDefaultPaneState map phone, tablet, laptop, and monitor cleanly', () => {
+    assert.equal(computeWorkspaceLayoutMode(390), 'compact');
+    assert.equal(computeWorkspaceLayoutMode(768), 'compact');
+    assert.equal(computeWorkspaceLayoutMode(1023), 'compact');
+    assert.equal(computeWorkspaceLayoutMode(1024), 'medium');
+    assert.equal(computeWorkspaceLayoutMode(1280), 'medium');
+    assert.equal(computeWorkspaceLayoutMode(1359), 'medium');
+    assert.equal(computeWorkspaceLayoutMode(1360), 'wide');
+    assert.equal(computeWorkspaceLayoutMode(1440), 'wide');
+    assert.equal(computeWorkspaceLayoutMode(1920), 'wide');
+    assert.equal(computeWorkspaceLayoutMode(Number.NaN), 'wide');
+
+    assert.deepEqual(getDefaultPaneState('compact'), {
+      leftOpen: false,
+      rightOpen: false,
+      leftDocked: false,
+      rightDocked: false,
+    });
+    assert.deepEqual(getDefaultPaneState('medium'), {
+      leftOpen: true,
+      rightOpen: false,
+      leftDocked: true,
+      rightDocked: false,
+    });
+    assert.deepEqual(getDefaultPaneState('wide'), {
+      leftOpen: true,
+      rightOpen: true,
+      leftDocked: true,
+      rightDocked: true,
+    });
   });
 });
 

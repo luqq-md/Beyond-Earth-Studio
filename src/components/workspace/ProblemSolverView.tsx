@@ -183,7 +183,7 @@ export function ProblemSolverView({
     : [];
 
   return (
-    <div className="flex-1 overflow-y-auto px-5 sm:px-9 py-6 bg-white dark:bg-[#0E141E]">
+    <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-5 sm:py-6 bg-[var(--be-env-paper)] transition-colors duration-300">
       <div className="max-w-4xl mx-auto space-y-6">
         <ToolHelpBanner
           toolId="problem-solver"

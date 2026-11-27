@@ -31,7 +31,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { aiClient } from '../../services/aiClient';
 import { haptics } from '../../services/haptics';
 import { buildGroundedContext, scheduleSM2 } from '../../services/workspaceStorage';
-import { computeQuizProgress } from '../../utils/workspaceHelpers';
+import { computeQuizProgress, copyTextToClipboard } from '../../utils/workspaceHelpers';
 import { RichMathText } from './LatexBlock';
 import { AIBuddyTriggerIcon } from './WorkspaceBrandIcons';
 import type {
@@ -1010,7 +1010,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                       type="button"
                       onClick={() => {
                         haptics.success();
-                        void navigator.clipboard?.writeText(summaryMarkdown).catch(() => {});
+                        void copyTextToClipboard(summaryMarkdown);
                         setCopiedSummary(true);
                         setTimeout(() => setCopiedSummary(false), 1800);
                       }}

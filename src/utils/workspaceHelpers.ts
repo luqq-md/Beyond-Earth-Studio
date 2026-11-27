@@ -313,5 +313,39 @@ export function pruneActivePulses<T extends { createdAt: number }>(
   return alive.length > maxActive ? alive.slice(alive.length - maxActive) : alive;
 }
 
+export type WorkspaceLayoutMode = 'compact' | 'medium' | 'wide';
 
+export const WORKSPACE_MEDIUM_MIN_WIDTH = 1024;
+export const WORKSPACE_WIDE_MIN_WIDTH = 1360;
 
+/**
+ * Classifies viewport width into a 3-tier docking strategy so every device gets
+ * a spacious, collision-free study canvas:
+ * - compact (< 1024px: phone & portrait tablet): both panes slide over on demand
+ * - medium (1024px–1359px: landscape tablet & 1280px laptop): left docks, right AI Buddy slides over
+ * - wide (>= 1360px: 1440px laptop & desktop monitor): both left & right dock side-by-side
+ */
+export function computeWorkspaceLayoutMode(viewportWidth: number): WorkspaceLayoutMode {
+  const width = Number.isFinite(viewportWidth) ? viewportWidth : WORKSPACE_WIDE_MIN_WIDTH;
+  if (width >= WORKSPACE_WIDE_MIN_WIDTH) return 'wide';
+  if (width >= WORKSPACE_MEDIUM_MIN_WIDTH) return 'medium';
+  return 'compact';
+}
+
+/**
+ * Returns default pane visibility and docking flags for a given layout mode.
+ */
+export function getDefaultPaneState(mode: WorkspaceLayoutMode): {
+  leftOpen: boolean;
+  rightOpen: boolean;
+  leftDocked: boolean;
+  rightDocked: boolean;
+} {
+  if (mode === 'wide') {
+    return { leftOpen: true, rightOpen: true, leftDocked: true, rightDocked: true };
+  }
+  if (mode === 'medium') {
+    return { leftOpen: true, rightOpen: false, leftDocked: true, rightDocked: false };
+  }
+  return { leftOpen: false, rightOpen: false, leftDocked: false, rightDocked: false };
+}

@@ -301,9 +301,9 @@ export const LeftSidebar = memo(function LeftSidebar({
       </div>
 
       {/* Scrollable Tree & Hubs */}
-      <div className="flex-1 overflow-y-auto overscroll-contain px-2 py-2.5 space-y-3.5">
+      <div className="flex-1 overflow-y-auto overscroll-contain px-2 py-2 space-y-2.5">
         {/* Grouped Study Tools Navigation */}
-        <div className="space-y-3">
+        <div className="space-y-2">
           {masteryGroups.map((group, gIdx) => (
             <div key={group.title} className="space-y-0.5">
               <div className="px-2 pb-0.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
@@ -326,7 +326,7 @@ export const LeftSidebar = memo(function LeftSidebar({
                       onSwitchView(item.id);
                       onCloseDrawer?.();
                     }}
-                    className={`relative w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-xs transition-colors duration-150 cursor-pointer active:scale-[0.99] ${
+                    className={`relative w-full flex items-center justify-between gap-2 px-2 py-1 rounded-lg text-xs transition-colors duration-150 cursor-pointer active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
                       active
                         ? 'text-slate-950 dark:text-white font-semibold'
                         : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-[#141C29] hover:text-slate-950 dark:hover:text-white'
@@ -359,10 +359,10 @@ export const LeftSidebar = memo(function LeftSidebar({
           ))}
         </div>
 
-        {/* Exam Countdown Tracker */}
+        {/* Compact Exam Countdown Tracker */}
         {upcomingExams.length > 0 && (
-          <div className="px-1.5 space-y-1.5">
-            <div className="px-0.5 flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-slate-400">
+          <div className="px-1 space-y-1">
+            <div className="px-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
               <span className="inline-flex items-center gap-1">
                 <CalendarClock className="w-3 h-3" />
                 <span>Exam Countdown</span>
@@ -373,30 +373,26 @@ export const LeftSidebar = memo(function LeftSidebar({
                 <button
                   key={subject.id}
                   type="button"
+                  title={`${subject.examTitle} (${subject.name} · ${subject.examDate})`}
                   onClick={() => {
                     onSelectSubject(subject.id);
                     onSwitchView('weak-spots');
                     onCloseDrawer?.();
                   }}
-                  className="w-full text-left px-2.5 py-2 rounded-lg bg-white dark:bg-[#131A26] border border-[#DCE3EC] dark:border-[#222C3E] hover:border-[#3F9E14]/60 dark:hover:border-[#80FF3B]/50 active:scale-[0.99] transition-all shadow-2xs cursor-pointer"
+                  className="w-full text-left px-2 py-1.5 rounded-lg bg-white dark:bg-[#131A26] border border-[#DCE3EC] dark:border-[#222C3E] hover:border-[#3F9E14]/60 dark:hover:border-[#80FF3B]/50 active:scale-[0.99] transition-all shadow-2xs cursor-pointer flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium text-slate-800 dark:text-slate-100 truncate">
-                      {subject.examTitle}
-                    </span>
-                    <span
-                      className={`font-mono-tabular text-[11px] font-semibold shrink-0 ${
-                        days <= 7
-                          ? 'text-red-600 dark:text-red-400'
-                          : 'text-[#3F9E14] dark:text-[#80FF3B]'
-                      }`}
-                    >
-                      {days >= 0 ? `${days}d` : 'Past'}
-                    </span>
-                  </div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                    {subject.name} · {subject.examDate}
-                  </div>
+                  <span className="text-[11px] font-medium text-slate-800 dark:text-slate-100 truncate">
+                    {subject.examTitle}
+                  </span>
+                  <span
+                    className={`font-mono-tabular text-[11px] font-semibold shrink-0 ${
+                      days <= 7
+                        ? 'text-red-600 dark:text-red-400'
+                        : 'text-[#3F9E14] dark:text-[#80FF3B]'
+                    }`}
+                  >
+                    {days >= 0 ? `${days}d` : 'Past'}
+                  </span>
                 </button>
               ))}
             </div>

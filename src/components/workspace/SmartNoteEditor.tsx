@@ -46,6 +46,7 @@ import { haptics } from '../../services/haptics';
 import { exportNoteToMarkdown } from '../../services/workspaceStorage';
 import {
   addTableColumn,
+  copyTextToClipboard,
   cycleListIndex,
   estimateTextareaRows,
   filterSlashCommands,
@@ -357,7 +358,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
 
   if (!note) {
     return (
-      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-white dark:bg-[#0E141E]">
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-[var(--be-env-paper)] transition-colors duration-300">
         {onSelectNote && onCreateNote && onCreateFromTemplate && (
           <NotePageTabsBar
             notes={subjectNotes}
@@ -870,7 +871,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
             }}
             title={note.isFavorite ? 'Remove from favorites' : 'Pin page to favorites'}
             aria-label={note.isFavorite ? 'Remove page from favorites' : 'Pin page to favorites'}
-            className={`p-1 rounded-lg border border-transparent hover:bg-slate-100 dark:hover:bg-[#182233] active:scale-90 transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+            className={`inline-flex items-center justify-center w-8 h-8 sm:w-7 sm:h-7 rounded-lg border border-transparent hover:bg-slate-100 dark:hover:bg-[#182233] active:scale-90 transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
               note.isFavorite ? 'text-amber-500' : 'text-slate-400'
             }`}
           >
@@ -882,12 +883,13 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
           </button>
           <input
             value={note.folder}
+            size={Math.max(8, Math.min(20, (note.folder || 'Folder').length + 1))}
             onChange={(e) =>
               onUpdateNote({ ...note, folder: e.target.value, updatedAt: new Date().toISOString() })
             }
             aria-label="Note folder name"
             title="Click to rename folder"
-            className="min-w-0 flex-1 max-w-[110px] sm:max-w-[144px] px-1.5 py-0.5 rounded bg-transparent hover:bg-slate-100 dark:hover:bg-[#182233] focus:bg-white dark:focus:bg-[#0D131D] focus:outline-none focus:ring-1 focus:ring-[#3F9E14] text-xs font-medium text-slate-600 dark:text-slate-300 truncate"
+            className="min-w-0 w-auto max-w-[120px] sm:max-w-[165px] px-1.5 py-0.5 rounded bg-transparent hover:bg-slate-100 dark:hover:bg-[#182233] focus:bg-white dark:focus:bg-[#0D131D] focus:outline-none focus:ring-1 focus:ring-[#3F9E14] text-xs font-medium text-slate-600 dark:text-slate-300 truncate"
           />
           <span className="hidden md:inline text-slate-300 dark:text-slate-700 shrink-0" aria-hidden="true">·</span>
           <span className="hidden md:inline font-mono-tabular text-[11px] text-slate-400 whitespace-nowrap shrink-0">
@@ -907,7 +909,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                 }}
                 title="Undo (⌘Z / Ctrl+Z)"
                 aria-label="Undo last note edit"
-                className="p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1D283A] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#3F9E14]"
+                className="inline-flex items-center justify-center w-8 h-8 sm:w-7 sm:h-7 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1D283A] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#3F9E14]"
               >
                 <Undo2 className="w-3.5 h-3.5" />
               </button>
@@ -920,7 +922,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                 }}
                 title="Redo (⌘⇧Z / Ctrl+Shift+Z)"
                 aria-label="Redo note edit"
-                className="p-1.5 border-l border-[#DCE3EC] dark:border-[#243044] text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1D283A] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#3F9E14]"
+                className="inline-flex items-center justify-center w-8 h-8 sm:w-7 sm:h-7 border-l border-[#DCE3EC] dark:border-[#243044] text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1D283A] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#3F9E14]"
               >
                 <Redo2 className="w-3.5 h-3.5" />
               </button>
@@ -941,7 +943,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                 : 'Open all blocks as raw text editors at once'
             }
             aria-label={editAllMode ? 'Switch to formatted view' : 'Edit all blocks'}
-            className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+            className={`inline-flex items-center justify-center gap-1.5 h-8 sm:h-7 px-2 sm:px-2.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
               editAllMode
                 ? 'bg-[#EEF6EA] dark:bg-[#142516] text-[#2E7D10] dark:text-[#80FF3B] border-[#C6E4B7] dark:border-[#244329]'
                 : 'bg-white dark:bg-[#161F2E] text-slate-700 dark:text-slate-200 border-[#DCE3EC] dark:border-[#243044] hover:bg-slate-50 dark:hover:bg-[#1D283A]'
@@ -1060,7 +1062,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                   type="button"
                   onClick={() => {
                     const md = exportNoteToMarkdown(note);
-                    void navigator.clipboard?.writeText(md).catch(() => {});
+                    void copyTextToClipboard(md);
                     onNotify('Copied full note text to your clipboard.');
                     setPageMenuOpen(false);
                   }}
@@ -1931,21 +1933,65 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                     )}
 
                     {block.type === 'latex' && (
-                      <div className="rounded-xl border border-[#DCE3EC] dark:border-[#222C3E] bg-[#F8FAFC] dark:bg-[#121926] p-4 space-y-2">
+                      <div className="rounded-xl border border-[#DCE3EC] dark:border-[#222C3E] bg-[#F8FAFC] dark:bg-[#121926] px-3 sm:px-4 py-3 space-y-2 transition-colors hover:border-[#3F9E14]/45 dark:hover:border-[#80FF3B]/35">
                         {block.content.trim() ? (
-                          <LatexBlock expression={block.content} />
+                          <div
+                            role="button"
+                            tabIndex={0}
+                            title="Click to edit LaTeX equation"
+                            onClick={() => setEditingBlockId(block.id)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setEditingBlockId(block.id);
+                              }
+                            }}
+                            className="group/latex relative cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
+                          >
+                            <LatexBlock expression={block.content} />
+                            {!editAllMode && editingBlockId !== block.id && (
+                              <span className="no-print pointer-events-none absolute top-0 right-0 text-[10px] font-medium text-slate-400 opacity-0 group-hover/latex:opacity-100 transition-opacity">
+                                Edit
+                              </span>
+                            )}
+                          </div>
                         ) : (
                           <div className="text-center py-2 text-xs text-slate-400 dark:text-slate-500 italic">
                             Type a LaTeX equation below to preview it live (e.g. E = mc^2)
                           </div>
                         )}
-                        <input
-                          autoFocus={editingBlockId === block.id}
-                          value={block.content}
-                          onChange={(e) => updateBlock(block.id, { content: e.target.value })}
-                          placeholder="LaTeX expression e.g. \int_0^\infty e^{-x^2} dx = \frac{\sqrt{\pi}}{2}"
-                          className="no-print w-full bg-white dark:bg-[#0D131D] border border-[#E2E8F0] dark:border-[#243044] rounded-lg px-3 py-1.5 font-mono text-xs text-slate-700 dark:text-slate-300 placeholder:text-slate-400 focus:outline-none focus:border-[#3F9E14]"
-                        />
+                        {(editAllMode || editingBlockId === block.id || !block.content.trim()) && (
+                          <div className="no-print flex items-center gap-1.5">
+                            <input
+                              autoFocus={editingBlockId === block.id}
+                              value={block.content}
+                              onChange={(e) => updateBlock(block.id, { content: e.target.value })}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape' || e.key === 'Enter') {
+                                  e.preventDefault();
+                                  setEditingBlockId(null);
+                                }
+                              }}
+                              onBlur={() => {
+                                if (!editAllMode) setEditingBlockId(null);
+                              }}
+                              placeholder="LaTeX expression e.g. \int_0^\infty e^{-x^2} dx = \frac{\sqrt{\pi}}{2}"
+                              className="flex-1 min-w-0 bg-white dark:bg-[#0D131D] border border-[#E2E8F0] dark:border-[#243044] rounded-lg px-3 py-1.5 font-mono text-xs text-slate-700 dark:text-slate-300 placeholder:text-slate-400 focus:outline-none focus:border-[#3F9E14]"
+                            />
+                            {!editAllMode && block.content.trim() && (
+                              <button
+                                type="button"
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  setEditingBlockId(null);
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-[#80FF3B] text-white dark:text-zinc-950 text-[11px] font-semibold cursor-pointer shrink-0"
+                              >
+                                Done
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -1958,7 +2004,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                               type="button"
                               onClick={() => {
                                 haptics.success();
-                                void navigator.clipboard?.writeText(block.content).catch(() => {});
+                                void copyTextToClipboard(block.content);
                                 setCopiedCodeBlockId(block.id);
                                 setTimeout(() => setCopiedCodeBlockId(null), 1600);
                               }}
