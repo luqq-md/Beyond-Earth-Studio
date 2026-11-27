@@ -1,4 +1,4 @@
-import { WorkspaceSnapshot } from '../types/workspace';
+import type { WorkspaceSnapshot } from '../types/workspace';
 
 function offsetDateStr(daysOffset: number): string {
   const d = new Date();
