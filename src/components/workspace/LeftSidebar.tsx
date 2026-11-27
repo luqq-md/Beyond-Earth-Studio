@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from 'react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   BookOpen,
@@ -207,7 +207,13 @@ export const LeftSidebar = memo(function LeftSidebar({
   ];
 
   return (
-    <aside className="no-print w-[240px] max-w-[84vw] shrink-0 h-full flex flex-col bg-[#F1F5FA]/90 dark:bg-[#0D131C]/90 border-r border-[#DCE3EC] dark:border-[#1E2738] select-none overflow-hidden">
+    <aside
+      className={`no-print w-[240px] max-w-[84vw] shrink-0 h-full flex flex-col border-r border-[#DCE3EC] dark:border-[#1E2738] select-none overflow-hidden ${
+        isDrawer
+          ? 'bg-[var(--be-env-drawer)]'
+          : 'bg-[var(--be-env-sidebar)]'
+      }`}
+    >
       {/* Compact Drawer Header (Mobile/Tablet only — Desktop already has Home/Back in TopBar) */}
       {isDrawer && (
         <div className="px-3 h-11 shrink-0 flex items-center justify-between border-b border-[#DCE3EC] dark:border-[#1E2738]">
@@ -328,7 +334,7 @@ export const LeftSidebar = memo(function LeftSidebar({
                   >
                     {active && (
                       <motion.span
-                        layoutId="sidebar-active-tool"
+                        layoutId={isDrawer ? 'sidebar-active-tool-drawer' : 'sidebar-active-tool-desktop'}
                         transition={{ type: 'spring', stiffness: 480, damping: 36 }}
                         className="absolute inset-0 rounded-lg bg-white dark:bg-[#182233] border border-[#DCE3EC] dark:border-[#263348] shadow-2xs"
                       />
@@ -441,53 +447,69 @@ export const LeftSidebar = memo(function LeftSidebar({
               </button>
               <button
                 type="button"
-                onClick={() => setAddingSubject((v) => !v)}
+                onClick={() => {
+                  haptics.soft();
+                  setAddingSubject((v) => !v);
+                }}
                 title="Add new subject"
                 aria-label="Add new subject"
-                className="p-1 rounded text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-[#182233] cursor-pointer"
+                className="p-1 rounded text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-[#182233] active:scale-90 transition-all cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus
+                  className={`w-3.5 h-3.5 transition-transform duration-180 ${
+                    addingSubject ? 'rotate-45 text-[#3F9E14] dark:text-[#80FF3B]' : ''
+                  }`}
+                />
               </button>
             </div>
           </div>
 
-          {addingSubject && (
-            <form
-              onSubmit={handleAddSubject}
-              className="mx-1 p-2 rounded-lg bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#222C3E] space-y-1.5"
-            >
-              <input
-                value={newSubjName}
-                onChange={(e) => setNewSubjName(e.target.value)}
-                placeholder="Subject name..."
-                className="w-full px-2 py-1 text-xs rounded border border-[#DCE3EC] dark:border-[#283449] bg-transparent text-slate-900 dark:text-white focus:outline-none focus:border-[#3F9E14]"
-                required
-              />
-              <input
-                type="date"
-                value={newSubjExam}
-                onChange={(e) => setNewSubjExam(e.target.value)}
-                className="w-full px-2 py-1 text-xs rounded border border-[#DCE3EC] dark:border-[#283449] bg-transparent text-slate-700 dark:text-slate-200 focus:outline-none"
-              />
-              <div className="flex justify-end gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setAddingSubject(false)}
-                  className="px-2 py-0.5 text-[11px] text-slate-500 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[#3F9E14] dark:bg-[#80FF3B] text-white dark:text-zinc-950 cursor-pointer"
-                >
-                  Create
-                </button>
-              </div>
-            </form>
-          )}
+          <AnimatePresence initial={false}>
+            {addingSubject && (
+              <motion.form
+                key="add-subject-form"
+                initial={{ opacity: 0, y: -6, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -6, scale: 0.97 }}
+                transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+                onSubmit={handleAddSubject}
+                className="mx-1 p-2 rounded-lg bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#222C3E] space-y-1.5 shadow-xs"
+              >
+                <input
+                  autoFocus
+                  value={newSubjName}
+                  onChange={(e) => setNewSubjName(e.target.value)}
+                  placeholder="Subject name..."
+                  className="w-full px-2 py-1 text-xs rounded border border-[#DCE3EC] dark:border-[#283449] bg-transparent text-slate-900 dark:text-white focus:outline-none focus:border-[#3F9E14]"
+                  required
+                />
+                <input
+                  type="date"
+                  value={newSubjExam}
+                  onChange={(e) => setNewSubjExam(e.target.value)}
+                  className="w-full px-2 py-1 text-xs rounded border border-[#DCE3EC] dark:border-[#283449] bg-transparent text-slate-700 dark:text-slate-200 focus:outline-none"
+                />
+                <div className="flex justify-end gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setAddingSubject(false)}
+                    className="px-2 py-0.5 text-[11px] text-slate-500 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[#3F9E14] dark:bg-[#80FF3B] text-white dark:text-zinc-950 active:scale-95 transition-transform cursor-pointer"
+                  >
+                    Create
+                  </button>
+                </div>
+              </motion.form>
+            )}
+          </AnimatePresence>
 
-          {subjects.map((subject) => {
+          <AnimatePresence initial={false}>
+            {subjects.map((subject) => {
             const isOpen = expandedSubjects[subject.id] ?? true;
             const subjectNotes = notes.filter((n) => {
               if (n.subjectId !== subject.id) return false;
@@ -501,7 +523,14 @@ export const LeftSidebar = memo(function LeftSidebar({
               confirmDelete?.kind === 'subject' && confirmDelete.id === subject.id;
 
             return (
-              <div key={subject.id} className="space-y-0.5">
+              <motion.div
+                key={subject.id}
+                initial={{ opacity: 0, x: -6 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -6 }}
+                transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+                className="space-y-0.5"
+              >
                 <div className="flex items-center justify-between gap-1 group px-1.5 py-1 rounded-lg hover:bg-white/60 dark:hover:bg-[#141C29]">
                   {isEditingSubject ? (
                     <form
@@ -594,7 +623,13 @@ export const LeftSidebar = memo(function LeftSidebar({
                           <span className="truncate">{subject.name}</span>
                         </button>
                       </div>
-                      <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 flex items-center gap-0.5 transition-opacity shrink-0">
+                      <div
+                        className={`${
+                          isDrawer
+                            ? 'opacity-80'
+                            : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
+                        } flex items-center gap-0.5 transition-opacity shrink-0`}
+                      >
                         <button
                           type="button"
                           onClick={() =>
@@ -628,12 +663,20 @@ export const LeftSidebar = memo(function LeftSidebar({
                   )}
                 </div>
 
-                {isOpen && (
-                  <div className="pl-3.5 space-y-0.5">
-                    {subjectNotes.length === 0 ? (
-                      <div className="px-2 py-1 text-[11px] text-slate-400">No matching notes</div>
-                    ) : (
-                      subjectNotes.map((note) => {
+                <AnimatePresence initial={false}>
+                  {isOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+                      className="pl-3.5 space-y-0.5"
+                    >
+                      {subjectNotes.length === 0 ? (
+                        <div className="px-2 py-1 text-[11px] text-slate-400">No matching notes</div>
+                      ) : (
+                        <AnimatePresence initial={false}>
+                          {subjectNotes.map((note) => {
                         const active = note.id === activeNoteId && activeView === 'editor';
                         const isEditingNote =
                           editingItem?.kind === 'note' && editingItem.id === note.id;
@@ -705,8 +748,12 @@ export const LeftSidebar = memo(function LeftSidebar({
                         }
 
                         return (
-                          <div
+                          <motion.div
                             key={note.id}
+                            initial={{ opacity: 0, x: -6 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            exit={{ opacity: 0, x: -6 }}
+                            transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
                             className={`group flex items-center justify-between gap-1 px-2 py-1 rounded-lg text-xs transition-colors ${
                               active
                                 ? 'bg-white dark:bg-[#182233] text-slate-950 dark:text-white font-semibold border border-[#DCE3EC] dark:border-[#263348]'
@@ -729,11 +776,19 @@ export const LeftSidebar = memo(function LeftSidebar({
                             <div className="flex items-center gap-0.5 shrink-0">
                               {note.isFavorite && (
                                 <Star
-                                  className="w-2.5 h-2.5 text-amber-500 group-hover:hidden"
+                                  className={`w-2.5 h-2.5 text-amber-500 ${
+                                    isDrawer && active ? 'hidden' : 'group-hover:hidden'
+                                  }`}
                                   fill="currentColor"
                                 />
                               )}
-                              <div className="hidden group-hover:flex group-focus-within:flex items-center gap-0.5">
+                              <div
+                                className={`${
+                                  isDrawer && active
+                                    ? 'flex'
+                                    : 'hidden group-hover:flex group-focus-within:flex'
+                                } items-center gap-0.5`}
+                              >
                                 <button
                                   type="button"
                                   onClick={() => onDuplicateNote(note.id)}
@@ -762,15 +817,18 @@ export const LeftSidebar = memo(function LeftSidebar({
                                 </button>
                               </div>
                             </div>
-                          </div>
+                          </motion.div>
                         );
-                      })
-                    )}
-                  </div>
-                )}
-              </div>
+                      })}
+                        </AnimatePresence>
+                      )}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </motion.div>
             );
           })}
+          </AnimatePresence>
         </div>
 
         {/* Clean Unboxed Tag Filter */}

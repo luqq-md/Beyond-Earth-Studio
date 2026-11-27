@@ -14,13 +14,21 @@ class AmbientSoundEngine {
   private ctx: AudioContext | null = null;
   private tracks = new Map<AmbientTrackId, ActiveTrack>();
 
-  private ensureContext(): AudioContext {
+  private ensureContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      this.ctx = new AudioCtx();
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return null;
+      try {
+        this.ctx = new AudioCtx();
+      } catch {
+        return null;
+      }
     }
     if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+      void this.ctx.resume().catch(() => {});
     }
     return this.ctx;
   }
@@ -52,145 +60,162 @@ class AmbientSoundEngine {
   }
 
   setTrackVolume(id: AmbientTrackId, volume: number): void {
-    const clamped = Math.max(0, Math.min(1, volume));
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 0));
     if (clamped <= 0.01) {
       this.stopTrack(id);
       return;
     }
 
     const existing = this.tracks.get(id);
-    if (existing && this.ctx) {
-      existing.gain.gain.setTargetAtTime(clamped * 0.32, this.ctx.currentTime, 0.08);
+    if (existing && this.ctx && this.ctx.state !== 'closed') {
+      try {
+        if (this.ctx.state === 'suspended') {
+          void this.ctx.resume().catch(() => {});
+        }
+        existing.gain.gain.setTargetAtTime(clamped * 0.32, this.ctx.currentTime, 0.08);
+      } catch {
+        // Ignore audio scheduling glitches
+      }
       return;
     }
 
     const ctx = this.ensureContext();
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.001, ctx.currentTime);
-    gain.gain.setTargetAtTime(clamped * 0.32, ctx.currentTime, 0.12);
-    gain.connect(ctx.destination);
+    if (!ctx) return;
 
-    if (id === 'rain') {
-      const src = ctx.createBufferSource();
-      src.buffer = this.createNoiseBuffer(ctx, 'pink');
-      src.loop = true;
+    try {
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, ctx.currentTime);
+      gain.gain.setTargetAtTime(clamped * 0.32, ctx.currentTime, 0.12);
+      gain.connect(ctx.destination);
 
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.value = 1150;
-      filter.Q.value = 0.65;
+      if (id === 'rain') {
+        const src = ctx.createBufferSource();
+        src.buffer = this.createNoiseBuffer(ctx, 'pink');
+        src.loop = true;
 
-      src.connect(filter);
-      filter.connect(gain);
-      src.start();
-      this.tracks.set(id, {
-        gain,
-        stop: () => {
-          src.stop();
-          src.disconnect();
-          filter.disconnect();
-          gain.disconnect();
-        },
-      });
-    } else if (id === 'white') {
-      const src = ctx.createBufferSource();
-      src.buffer = this.createNoiseBuffer(ctx, 'brown');
-      src.loop = true;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = 1150;
+        filter.Q.value = 0.65;
 
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = 620;
-
-      src.connect(lp);
-      lp.connect(gain);
-      src.start();
-      this.tracks.set(id, {
-        gain,
-        stop: () => {
-          src.stop();
-          src.disconnect();
-          lp.disconnect();
-          gain.disconnect();
-        },
-      });
-    } else if (id === 'coffee') {
-      const src = ctx.createBufferSource();
-      src.buffer = this.createNoiseBuffer(ctx, 'pink');
-      src.loop = true;
-
-      const formant = ctx.createBiquadFilter();
-      formant.type = 'bandpass';
-      formant.frequency.value = 440;
-      formant.Q.value = 1.4;
-
-      const lfo = ctx.createOscillator();
-      lfo.frequency.value = 0.25;
-      const lfoGain = ctx.createGain();
-      lfoGain.gain.value = 110;
-      lfo.connect(lfoGain);
-      lfoGain.connect(formant.frequency);
-
-      src.connect(formant);
-      formant.connect(gain);
-      src.start();
-      lfo.start();
-
-      this.tracks.set(id, {
-        gain,
-        stop: () => {
-          src.stop();
-          lfo.stop();
-          src.disconnect();
-          lfo.disconnect();
-          formant.disconnect();
-          gain.disconnect();
-        },
-      });
-    } else if (id === 'lofi') {
-      // Warm gentle Lo-Fi Maj7 chord loop
-      const chords = [
-        [261.63, 329.63, 392.0, 493.88], // Cmaj7
-        [220.0, 261.63, 329.63, 392.0], // Am7
-        [174.61, 220.0, 261.63, 329.63], // Fmaj7
-        [196.0, 246.94, 293.66, 349.23], // G7
-      ];
-      let chordIdx = 0;
-
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.value = 820;
-      filter.connect(gain);
-
-      const playChord = () => {
-        if (!this.ctx) return;
-        const notes = chords[chordIdx % chords.length];
-        chordIdx += 1;
-        const now = ctx.currentTime;
-        notes.forEach((freq) => {
-          const osc = ctx.createOscillator();
-          const noteGain = ctx.createGain();
-          osc.type = 'triangle';
-          osc.frequency.value = freq;
-          noteGain.gain.setValueAtTime(0.001, now);
-          noteGain.gain.linearRampToValueAtTime(0.08, now + 0.35);
-          noteGain.gain.exponentialRampToValueAtTime(0.001, now + 3.4);
-          osc.connect(noteGain);
-          noteGain.connect(filter);
-          osc.start(now);
-          osc.stop(now + 3.5);
+        src.connect(filter);
+        filter.connect(gain);
+        src.start();
+        this.tracks.set(id, {
+          gain,
+          stop: () => {
+            try { src.stop(); } catch {}
+            try { src.disconnect(); } catch {}
+            try { filter.disconnect(); } catch {}
+            try { gain.disconnect(); } catch {}
+          },
         });
-      };
+      } else if (id === 'white') {
+        const src = ctx.createBufferSource();
+        src.buffer = this.createNoiseBuffer(ctx, 'brown');
+        src.loop = true;
 
-      playChord();
-      const timer = window.setInterval(playChord, 3500);
-      this.tracks.set(id, {
-        gain,
-        stop: () => {
-          clearInterval(timer);
-          filter.disconnect();
-          gain.disconnect();
-        },
-      });
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 620;
+
+        src.connect(lp);
+        lp.connect(gain);
+        src.start();
+        this.tracks.set(id, {
+          gain,
+          stop: () => {
+            try { src.stop(); } catch {}
+            try { src.disconnect(); } catch {}
+            try { lp.disconnect(); } catch {}
+            try { gain.disconnect(); } catch {}
+          },
+        });
+      } else if (id === 'coffee') {
+        const src = ctx.createBufferSource();
+        src.buffer = this.createNoiseBuffer(ctx, 'pink');
+        src.loop = true;
+
+        const formant = ctx.createBiquadFilter();
+        formant.type = 'bandpass';
+        formant.frequency.value = 440;
+        formant.Q.value = 1.4;
+
+        const lfo = ctx.createOscillator();
+        lfo.frequency.value = 0.25;
+        const lfoGain = ctx.createGain();
+        lfoGain.gain.value = 110;
+        lfo.connect(lfoGain);
+        lfoGain.connect(formant.frequency);
+
+        src.connect(formant);
+        formant.connect(gain);
+        src.start();
+        lfo.start();
+
+        this.tracks.set(id, {
+          gain,
+          stop: () => {
+            try { src.stop(); } catch {}
+            try { lfo.stop(); } catch {}
+            try { src.disconnect(); } catch {}
+            try { lfo.disconnect(); } catch {}
+            try { formant.disconnect(); } catch {}
+            try { gain.disconnect(); } catch {}
+          },
+        });
+      } else if (id === 'lofi') {
+        // Warm gentle Lo-Fi Maj7 chord loop
+        const chords = [
+          [261.63, 329.63, 392.0, 493.88], // Cmaj7
+          [220.0, 261.63, 329.63, 392.0], // Am7
+          [174.61, 220.0, 261.63, 329.63], // Fmaj7
+          [196.0, 246.94, 293.66, 349.23], // G7
+        ];
+        let chordIdx = 0;
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 820;
+        filter.connect(gain);
+
+        const playChord = () => {
+          if (!this.ctx || this.ctx.state === 'closed') return;
+          try {
+            const notes = chords[chordIdx % chords.length];
+            chordIdx += 1;
+            const now = ctx.currentTime;
+            notes.forEach((freq) => {
+              const osc = ctx.createOscillator();
+              const noteGain = ctx.createGain();
+              osc.type = 'triangle';
+              osc.frequency.value = freq;
+              noteGain.gain.setValueAtTime(0.001, now);
+              noteGain.gain.linearRampToValueAtTime(0.08, now + 0.35);
+              noteGain.gain.exponentialRampToValueAtTime(0.001, now + 3.4);
+              osc.connect(noteGain);
+              noteGain.connect(filter);
+              osc.start(now);
+              osc.stop(now + 3.5);
+            });
+          } catch {
+            // Ignore suspended/backgrounded audio scheduling errors
+          }
+        };
+
+        playChord();
+        const timer = window.setInterval(playChord, 3500);
+        this.tracks.set(id, {
+          gain,
+          stop: () => {
+            window.clearInterval(timer);
+            try { filter.disconnect(); } catch {}
+            try { gain.disconnect(); } catch {}
+          },
+        });
+      }
+    } catch {
+      // Fail silently on restricted browser audio contexts
     }
   }
 

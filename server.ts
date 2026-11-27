@@ -184,8 +184,10 @@ app.post('/api/ai/chat/stream', async (req, res) => {
   res.flushHeaders?.();
 
   let closed = false;
-  req.on('close', () => {
-    closed = true;
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      closed = true;
+    }
   });
 
   try {
@@ -193,24 +195,24 @@ app.post('/api/ai/chat/stream', async (req, res) => {
     await streamStudyChat(
       payload,
       (delta) => {
-        if (!closed) {
+        if (!closed && !res.writableEnded) {
           res.write(`data: ${JSON.stringify({ delta })}\n\n`);
         }
       },
       (sources) => {
-        if (!closed && sources.length > 0) {
+        if (!closed && !res.writableEnded && sources.length > 0) {
           res.write(`data: ${JSON.stringify({ sources })}\n\n`);
         }
       },
     );
-    if (!closed) {
+    if (!closed && !res.writableEnded) {
       res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
       res.end();
     }
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : 'Streaming chat failed.';
     console.error('Gemini streaming chat error:', error);
-    if (!closed) {
+    if (!closed && !res.writableEnded) {
       res.write(`data: ${JSON.stringify({ error: msg })}\n\n`);
       res.end();
     }

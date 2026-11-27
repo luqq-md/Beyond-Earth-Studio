@@ -45,9 +45,12 @@ import { aiClient } from '../../services/aiClient';
 import { haptics } from '../../services/haptics';
 import { exportNoteToMarkdown } from '../../services/workspaceStorage';
 import {
+  addTableColumn,
   cycleListIndex,
   estimateTextareaRows,
   filterSlashCommands,
+  removeTableRow,
+  sanitizeTagInput,
 } from '../../utils/workspaceHelpers';
 import { LatexBlock, RichMathText } from './LatexBlock';
 import { NotePageTabsBar } from './NotePageTabsBar';
@@ -826,7 +829,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
         if (e.currentTarget === e.target) setFileDropActive(false);
       }}
       onDrop={(e) => void handleFileDrop(e)}
-      className="relative flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-white/80 dark:bg-[#0E141E]/84"
+      className="relative flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-[var(--be-env-paper)]"
     >
       {/* Drag-and-Drop File Import Overlay */}
       {fileDropActive && (
@@ -857,7 +860,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
       )}
 
       {/* Crisp Responsive Editor Action Bar (Zero clipping at 390px mobile and desktop) */}
-      <div className="no-print shrink-0 px-2.5 sm:px-4 py-1 border-b border-[#DCE3EC] dark:border-[#1E2738] flex items-center justify-between gap-2 bg-[#FAFBFD]/85 dark:bg-[#111722]/85">
+      <div className="no-print shrink-0 px-2.5 sm:px-4 py-1 border-b border-[#DCE3EC] dark:border-[#1E2738] flex items-center justify-between gap-2 bg-[var(--be-env-chrome)]">
         <div className="flex-1 min-w-0 flex items-center gap-1.5">
           <button
             type="button"
@@ -867,11 +870,15 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
             }}
             title={note.isFavorite ? 'Remove from favorites' : 'Pin page to favorites'}
             aria-label={note.isFavorite ? 'Remove page from favorites' : 'Pin page to favorites'}
-            className={`p-1 rounded-lg border border-transparent hover:bg-slate-100 dark:hover:bg-[#182233] cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+            className={`p-1 rounded-lg border border-transparent hover:bg-slate-100 dark:hover:bg-[#182233] active:scale-90 transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
               note.isFavorite ? 'text-amber-500' : 'text-slate-400'
             }`}
           >
-            <Star className="w-3.5 h-3.5" fill={note.isFavorite ? 'currentColor' : 'none'} />
+            <Star
+              key={note.isFavorite ? 'fav-on' : 'fav-off'}
+              className={`w-3.5 h-3.5 ${note.isFavorite ? 'be-check-pop' : ''}`}
+              fill={note.isFavorite ? 'currentColor' : 'none'}
+            />
           </button>
           <input
             value={note.folder}
@@ -1053,7 +1060,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                   type="button"
                   onClick={() => {
                     const md = exportNoteToMarkdown(note);
-                    void navigator.clipboard?.writeText(md);
+                    void navigator.clipboard?.writeText(md).catch(() => {});
                     onNotify('Copied full note text to your clipboard.');
                     setPageMenuOpen(false);
                   }}
@@ -1157,8 +1164,16 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
       {/* Main Split or Single Canvas (Stacks cleanly on mobile portrait, side-by-side on md+) */}
       <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
         {/* LEFT/TOP SPLIT PANE: YouTube Lecture or PDF Textbook Annotator */}
-        {splitOpen && (
-          <div className="no-print w-full h-[38dvh] min-h-[185px] border-b md:w-1/2 md:h-auto md:min-w-[280px] md:border-b-0 md:border-r border-[#DCE3EC] dark:border-[#1E2738] flex flex-col bg-[#F6F8FB] dark:bg-[#0A0F17] shrink-0">
+        <AnimatePresence initial={false}>
+          {splitOpen && (
+            <motion.div
+              key="split-annotator-pane"
+              initial={{ opacity: 0, x: -12 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -12 }}
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              className="no-print w-full h-[38dvh] min-h-[185px] border-b md:w-1/2 md:h-auto md:min-w-[280px] md:border-b-0 md:border-r border-[#DCE3EC] dark:border-[#1E2738] flex flex-col bg-[#F6F8FB] dark:bg-[#0A0F17] shrink-0"
+            >
             <div className="p-3 border-b border-[#DCE3EC] dark:border-[#1E2738] space-y-2">
               <div className="flex items-center gap-1.5">
                 <input
@@ -1285,11 +1300,12 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                 </div>
               )}
             </div>
-          </div>
-        )}
+          </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* RIGHT / PRIMARY CANVAS: Compact High-Density Rich Block + LaTeX Editor */}
-        <div className="print-only-expand flex-1 min-w-0 overflow-y-auto overscroll-contain px-3.5 sm:px-8 py-4 sm:py-5">
+        <div className="print-only-expand flex-1 min-w-0 overflow-y-auto overscroll-contain px-3.5 sm:px-8 py-4 sm:py-6 pb-40">
           <div className="max-w-3xl mx-auto space-y-4">
             {/* Note Title & Inline Tags (Light disappearing placeholders when blank) */}
             <div className="space-y-2 border-b border-[#E7EDF5] dark:border-[#1E2738] pb-3">
@@ -1323,26 +1339,36 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
               </div>
 
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-                {note.tags.map((t) => (
-                  <span key={t} className="inline-flex items-center gap-1">
-                    <span className="text-[#3F9E14] dark:text-[#80FF3B]">#{t}</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateNote({ ...note, tags: note.tags.filter((x) => x !== t) })
-                      }
-                      className="no-print text-slate-400 hover:text-red-500 cursor-pointer"
-                      aria-label={`Remove tag ${t}`}
+                <AnimatePresence initial={false}>
+                  {note.tags.map((t) => (
+                    <motion.span
+                      key={t}
+                      initial={{ opacity: 0, scale: 0.85, x: -4 }}
+                      animate={{ opacity: 1, scale: 1, x: 0 }}
+                      exit={{ opacity: 0, scale: 0.85 }}
+                      transition={{ type: 'spring', stiffness: 520, damping: 34 }}
+                      className="inline-flex items-center gap-1"
                     >
-                      ×
-                    </button>
-                  </span>
-                ))}
+                      <span className="text-[#3F9E14] dark:text-[#80FF3B]">#{t}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          haptics.soft();
+                          onUpdateNote({ ...note, tags: note.tags.filter((x) => x !== t) });
+                        }}
+                        className="no-print text-slate-400 hover:text-red-500 transition-colors cursor-pointer"
+                        aria-label={`Remove tag ${t}`}
+                      >
+                        ×
+                      </button>
+                    </motion.span>
+                  ))}
+                </AnimatePresence>
                 <form
                   className="no-print inline-flex items-center"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    const clean = tagInput.trim().replace(/^#/, '').toLowerCase();
+                    const clean = sanitizeTagInput(tagInput);
                     if (clean && !note.tags.includes(clean)) {
                       onUpdateNote({ ...note, tags: [...note.tags, clean] });
                     }
@@ -1351,8 +1377,20 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                 >
                   <input
                     value={tagInput}
-                    onChange={(e) => setTagInput(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val.endsWith(',')) {
+                        const clean = sanitizeTagInput(val.slice(0, -1));
+                        if (clean && !note.tags.includes(clean)) {
+                          onUpdateNote({ ...note, tags: [...note.tags, clean] });
+                        }
+                        setTagInput('');
+                      } else {
+                        setTagInput(val);
+                      }
+                    }}
                     placeholder="+ add tag"
+                    aria-label="Add tag"
                     className="w-24 bg-transparent text-xs text-slate-500 dark:text-slate-400 placeholder:text-slate-400 focus:outline-none focus:text-slate-900 dark:focus:text-white"
                   />
                 </form>
@@ -1385,8 +1423,15 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
             )}
 
             {/* Highlight-to-Ask AI Result Card */}
-            {selectionReply && (
-              <div className="no-print rounded-xl p-4 bg-[#F4F9F1] dark:bg-[#121D15] border border-[#CBE7BD] dark:border-[#244029] space-y-2">
+            <AnimatePresence>
+              {selectionReply && (
+                <motion.div
+                  initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -4, scale: 0.985 }}
+                  transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                  className="no-print rounded-xl p-4 bg-[#F4F9F1] dark:bg-[#121D15] border border-[#CBE7BD] dark:border-[#244029] space-y-2"
+                >
                 <div className="flex items-center justify-between">
                   <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2E7D10] dark:text-[#80FF3B]">
                     <Sparkles className="w-3.5 h-3.5" />
@@ -1421,23 +1466,29 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                 <p className="text-sm leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-wrap">
                   {selectionReply.text}
                 </p>
-              </div>
-            )}
+              </motion.div>
+              )}
+            </AnimatePresence>
 
             {/* Structured Blocks with Drag-and-Drop + Up/Down + Alt+Arrow Reordering */}
             <div className="space-y-2.5 pl-0 sm:pl-7">
-              {note.blocks.map((block, blockIdx) => {
-                const isConceptMatch =
-                  highlightedKeyword &&
-                  block.content.toLowerCase().includes(highlightedKeyword.toLowerCase());
-                const isDropTarget = dropTargetBlockId === block.id && dragBlockId !== block.id;
+              <AnimatePresence initial={false}>
+                {note.blocks.map((block, blockIdx) => {
+                  const isConceptMatch =
+                    highlightedKeyword &&
+                    block.content.toLowerCase().includes(highlightedKeyword.toLowerCase());
+                  const isDropTarget = dropTargetBlockId === block.id && dragBlockId !== block.id;
 
-                return (
-                  <div
-                    key={block.id}
-                    ref={(el) => {
-                      blockRefs.current[block.id] = el;
-                    }}
+                  return (
+                    <motion.div
+                      key={block.id}
+                      initial={{ opacity: 0, y: 8, scale: 0.985 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -4, scale: 0.985 }}
+                      transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                      ref={(el) => {
+                        blockRefs.current[block.id] = el;
+                      }}
                     onKeyDown={(e) => handleBlockKeyReorder(blockIdx, e)}
                     onDragOver={(e) => {
                       if (!dragBlockId || dragBlockId === block.id) return;
@@ -1531,6 +1582,18 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                             if (!slashBlockId) setEditingBlockId(null);
                           }}
                           onKeyDown={(e) => {
+                            if (
+                              e.key === 'Backspace' &&
+                              !block.content &&
+                              note.blocks.length > 1 &&
+                              blockIdx > 0
+                            ) {
+                              e.preventDefault();
+                              const prevId = note.blocks[blockIdx - 1]?.id || null;
+                              deleteBlock(block.id);
+                              setEditingBlockId(prevId);
+                              return;
+                            }
                             if (slashBlockId === block.id && filteredSlash.length > 0) {
                               if (e.key === 'ArrowDown') {
                                 e.preventDefault();
@@ -1631,15 +1694,51 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                                 <span>Exam Tip</span>
                               </button>
                             </div>
-                            {!editAllMode && (
-                              <button
-                                type="button"
-                                onClick={() => setEditingBlockId(null)}
-                                className="px-2 py-0.5 rounded text-[11px] font-semibold text-[#2E7D10] dark:text-[#80FF3B] hover:bg-[#E8F5E2] dark:hover:bg-[#16291A] cursor-pointer"
-                              >
-                                Done
-                              </button>
-                            )}
+                            <div className="flex items-center gap-1">
+                              {/* Mobile-accessible block reorder & delete when editing */}
+                              <div className="sm:hidden inline-flex items-center gap-0.5 mr-1">
+                                <button
+                                  type="button"
+                                  disabled={blockIdx === 0}
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={() => moveBlockByIndex(blockIdx, blockIdx - 1)}
+                                  aria-label="Move block up"
+                                  className="p-1 rounded text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-25 cursor-pointer"
+                                >
+                                  <ArrowUp className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={blockIdx === note.blocks.length - 1}
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={() => moveBlockByIndex(blockIdx, blockIdx + 1)}
+                                  aria-label="Move block down"
+                                  className="p-1 rounded text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-25 cursor-pointer"
+                                >
+                                  <ArrowDown className="w-3 h-3" />
+                                </button>
+                                {note.blocks.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={() => deleteBlock(block.id)}
+                                    aria-label="Delete block"
+                                    className="p-1 rounded text-slate-400 hover:text-red-500 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </div>
+                              {!editAllMode && (
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingBlockId(null)}
+                                  className="px-2 py-0.5 rounded text-[11px] font-semibold text-[#2E7D10] dark:text-[#80FF3B] hover:bg-[#E8F5E2] dark:hover:bg-[#16291A] cursor-pointer"
+                                >
+                                  Done
+                                </button>
+                              )}
+                            </div>
                           </div>
                           <textarea
                             autoFocus={editingBlockId === block.id}
@@ -1716,8 +1815,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                             if (sel && sel.length >= 4) return;
                             setEditingBlockId(block.id);
                           }}
-                          title="Click to edit, or highlight any phrase to ask AI"
-                          className="rounded-lg px-1.5 py-1 -mx-1.5 text-[15px] leading-relaxed text-slate-700 dark:text-slate-200 hover:bg-slate-50/80 dark:hover:bg-[#131B28] transition-colors cursor-text"
+                          className="rounded-lg px-2 py-1 -mx-2 text-[15px] leading-relaxed text-slate-700 dark:text-slate-200 hover:bg-slate-50/90 dark:hover:bg-[#131B28] transition-colors cursor-text"
                         >
                           <RichMathText text={block.content} />
                         </div>
@@ -1727,6 +1825,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                     {block.type === 'checklist' && (
                       <div className="flex items-start gap-2.5 py-0.5">
                         <input
+                          key={`${block.id}-${block.checked ? 'chk' : 'unchk'}`}
                           type="checkbox"
                           checked={Boolean(block.checked)}
                           onChange={(e) => {
@@ -1737,7 +1836,9 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                             }
                             updateBlock(block.id, { checked: e.target.checked });
                           }}
-                          className="mt-1.5 w-4 h-4 accent-[#3F9E14] dark:accent-[#80FF3B] cursor-pointer"
+                          className={`mt-1.5 w-4 h-4 accent-[#3F9E14] dark:accent-[#80FF3B] cursor-pointer ${
+                            block.checked ? 'be-check-pop' : ''
+                          }`}
                         />
                         {editAllMode || editingBlockId === block.id || !block.content.trim() ? (
                           <input
@@ -1821,7 +1922,6 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                               if (sel && sel.length >= 4) return;
                               setEditingBlockId(block.id);
                             }}
-                            title="Click to edit, or highlight any phrase to ask AI"
                             className="flex-1 text-sm leading-relaxed text-slate-800 dark:text-slate-100 cursor-text"
                           >
                             <RichMathText text={block.content} />
@@ -1858,7 +1958,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                               type="button"
                               onClick={() => {
                                 haptics.success();
-                                void navigator.clipboard?.writeText(block.content);
+                                void navigator.clipboard?.writeText(block.content).catch(() => {});
                                 setCopiedCodeBlockId(block.id);
                                 setTimeout(() => setCopiedCodeBlockId(null), 1600);
                               }}
@@ -1903,25 +2003,42 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
 
                     {block.type === 'table' && block.rows && (
                       <div className="rounded-xl border border-[#DCE3EC] dark:border-[#222C3E] overflow-hidden">
-                        <div className="px-3.5 py-2 bg-[#F6F8FB] dark:bg-[#131A26] border-b border-[#DCE3EC] dark:border-[#222C3E] flex items-center justify-between">
+                        <div className="px-3.5 py-2 bg-[#F6F8FB] dark:bg-[#131A26] border-b border-[#DCE3EC] dark:border-[#222C3E] flex items-center justify-between gap-2">
                           <input
                             value={block.content}
                             onChange={(e) => updateBlock(block.id, { content: e.target.value })}
                             placeholder="Table title..."
-                            className="bg-transparent text-xs font-semibold text-slate-700 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none"
+                            className="min-w-0 flex-1 bg-transparent text-xs font-semibold text-slate-700 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none"
                           />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const cols = block.rows?.[0]?.length || 3;
-                              updateBlock(block.id, {
-                                rows: [...(block.rows || []), Array(cols).fill('')],
-                              });
-                            }}
-                            className="no-print text-[11px] font-medium text-[#3F9E14] dark:text-[#80FF3B] cursor-pointer"
-                          >
-                            + Row
-                          </button>
+                          <div className="no-print flex items-center gap-2 shrink-0">
+                            {(block.rows[0]?.length ?? 0) < 6 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  haptics.soft();
+                                  updateBlock(block.id, {
+                                    rows: addTableColumn(block.rows || [], 6),
+                                  });
+                                }}
+                                className="text-[11px] font-medium text-slate-500 hover:text-[#3F9E14] dark:text-slate-400 dark:hover:text-[#80FF3B] cursor-pointer whitespace-nowrap"
+                              >
+                                + Col
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                haptics.soft();
+                                const cols = block.rows?.[0]?.length || 3;
+                                updateBlock(block.id, {
+                                  rows: [...(block.rows || []), Array(cols).fill('')],
+                                });
+                              }}
+                              className="text-[11px] font-medium text-[#3F9E14] dark:text-[#80FF3B] cursor-pointer whitespace-nowrap"
+                            >
+                              + Row
+                            </button>
+                          </div>
                         </div>
                         <div className="overflow-x-auto">
                           <table className="w-full text-xs border-collapse">
@@ -1932,7 +2049,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                                   className={
                                     rIdx === 0
                                       ? 'bg-slate-50 dark:bg-[#161F2E] font-semibold'
-                                      : 'border-t border-[#E6ECF4] dark:border-[#1E2738]'
+                                      : 'group/row border-t border-[#E6ECF4] dark:border-[#1E2738]'
                                   }
                                 >
                                   {row.map((cell, cIdx) => (
@@ -1951,10 +2068,28 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                                           );
                                           updateBlock(block.id, { rows: nextRows });
                                         }}
-                                        className="w-full bg-transparent text-slate-800 dark:text-slate-200 placeholder:text-slate-300 dark:placeholder:text-slate-600 focus:outline-none"
+                                        className="w-full min-w-[72px] bg-transparent text-slate-800 dark:text-slate-200 placeholder:text-slate-300 dark:placeholder:text-slate-600 focus:outline-none"
                                       />
                                     </td>
                                   ))}
+                                  {block.rows!.length > 2 && (
+                                    <td className="no-print w-6 px-1 text-center border-l border-[#E6ECF4] dark:border-[#1E2738]">
+                                      {rIdx > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            updateBlock(block.id, {
+                                              rows: removeTableRow(block.rows!, rIdx),
+                                            })
+                                          }
+                                          aria-label={`Remove row ${rIdx}`}
+                                          className="opacity-40 group-hover/row:opacity-100 text-slate-400 hover:text-red-500 cursor-pointer"
+                                        >
+                                          <X className="w-3 h-3 mx-auto" />
+                                        </button>
+                                      )}
+                                    </td>
+                                  )}
                                 </tr>
                               ))}
                             </tbody>
@@ -2022,9 +2157,10 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                         </motion.div>
                       )}
                     </AnimatePresence>
-                  </div>
-                );
-              })}
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
             </div>
 
             {/* Whisper-Clean Inline Block Insertion Strip */}
@@ -2051,9 +2187,9 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                         haptics.soft();
                         addBlockOfType(btn.type);
                       }}
-                      className="group inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-[#EEF3F9] dark:hover:bg-[#161F2F] hover:text-slate-950 dark:hover:text-white active:scale-[0.97] transition-all cursor-pointer whitespace-nowrap"
+                      className="group inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-[#EEF3F9] dark:hover:bg-[#161F2F] hover:text-slate-950 dark:hover:text-white active:scale-[0.95] transition-all cursor-pointer whitespace-nowrap"
                     >
-                      <Icon className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#3F9E14] dark:group-hover:text-[#80FF3B] transition-colors" />
+                      <Icon className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#3F9E14] dark:group-hover:text-[#80FF3B] transition-all duration-150 group-hover:scale-110" />
                       <span>{btn.label}</span>
                     </button>
                   );
@@ -2074,7 +2210,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
             exit={{ opacity: 0, y: 4, scale: 0.96 }}
             transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
             style={{ top: selectionState.top, left: selectionState.left }}
-            className="no-print fixed z-40 flex flex-wrap items-center gap-1 p-1 rounded-xl bg-zinc-900/95 backdrop-blur-md text-white border border-white/15 shadow-2xl max-w-[95vw]"
+            className="no-print fixed z-[48] flex flex-wrap items-center gap-1 p-1 rounded-xl bg-zinc-900/98 text-white border border-white/15 shadow-2xl max-w-[95vw]"
           >
             {[
               { id: 'explain-simply' as const, label: 'Explain Simply' },

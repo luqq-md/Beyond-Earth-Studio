@@ -21,11 +21,22 @@ import {
   Timer,
   Vibrate,
 } from 'lucide-react';
+import {
+  STUDY_ATMOSPHERES,
+  type StudyAtmosphereId,
+} from '../../services/atmosphere';
 import { haptics } from '../../services/haptics';
 import type { CenterViewMode, Note, Subject } from '../../types/workspace';
 import { formatTimerClock } from '../../utils/workspaceHelpers';
 import type { FocusTimerSnapshot } from './FocusSoundboardModal';
 import { AIBuddyTriggerIcon, StudyToolsTriggerIcon } from './WorkspaceBrandIcons';
+
+const ATMOSPHERE_SHORT_LABELS: Record<StudyAtmosphereId, string> = {
+  clean: 'Clean',
+  alpine: 'Alpine',
+  library: 'Library',
+  aurora: 'Aurora',
+};
 
 interface WorkspaceTopBarProps {
   subjects: Subject[];
@@ -46,6 +57,7 @@ interface WorkspaceTopBarProps {
   totalChecklistCount: number;
   coachOpen: boolean;
   focusTimer?: FocusTimerSnapshot;
+  atmosphere?: StudyAtmosphereId;
   hapticsEnabled?: boolean;
   onGoBack: () => void;
   onGoForward: () => void;
@@ -62,7 +74,9 @@ interface WorkspaceTopBarProps {
   onOpenExport: () => void;
   onToggleZen: () => void;
   onToggleTheme: () => void;
+  onChangeAtmosphere?: (id: StudyAtmosphereId) => void;
   onToggleHaptics?: () => void;
+  onCloseMobileDrawers?: () => void;
 }
 
 export const WorkspaceTopBar = memo(function WorkspaceTopBar({
@@ -84,6 +98,7 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
   totalChecklistCount,
   coachOpen,
   focusTimer,
+  atmosphere = 'alpine',
   hapticsEnabled = true,
   onGoBack,
   onGoForward,
@@ -100,7 +115,9 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
   onOpenExport,
   onToggleZen,
   onToggleTheme,
+  onChangeAtmosphere,
   onToggleHaptics,
+  onCloseMobileDrawers,
 }: WorkspaceTopBarProps) {
   const [subjectMenuOpen, setSubjectMenuOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
@@ -133,7 +150,7 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
   }, [subjectMenuOpen, moreMenuOpen]);
 
   return (
-    <header className="no-print h-12 shrink-0 px-2 sm:px-3.5 border-b border-[#DCE3EC] dark:border-[#1E2738] bg-white/95 dark:bg-[#0E141E]/95 backdrop-blur-md flex items-center justify-between gap-2 z-30">
+    <header className="no-print relative h-12 shrink-0 px-2 sm:px-3.5 border-b border-[#DCE3EC]/90 dark:border-[#1E2738]/90 bg-[var(--be-env-chrome)] transition-colors duration-300 flex items-center justify-between gap-2 z-[45]">
       {/* LEFT ZONE: Strictly bounded flex-1 min-w-0 so it NEVER collides with right controls */}
       <div className="flex-1 min-w-0 flex items-center gap-1 sm:gap-1.5">
         {!zenMode && (
@@ -219,6 +236,8 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
             <button
               type="button"
               onClick={() => {
+                haptics.soft();
+                onCloseMobileDrawers?.();
                 setSubjectMenuOpen((v) => !v);
                 setMoreMenuOpen(false);
               }}
@@ -241,7 +260,7 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: -4, scale: 0.98 }}
                   transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
-                  className="absolute left-0 top-full mt-1.5 w-60 max-w-[calc(100vw-1.5rem)] max-h-[min(70dvh,320px)] overflow-y-auto overscroll-contain rounded-xl border border-[#DCE3EC] dark:border-[#243044] bg-white dark:bg-[#111827] shadow-2xl py-1.5 z-50 origin-top-left"
+                  className="absolute left-0 top-full mt-1.5 w-60 max-w-[calc(100vw-6.5rem)] sm:max-w-[calc(100vw-1.5rem)] max-h-[min(70dvh,320px)] overflow-y-auto overscroll-contain rounded-xl border border-[#DCE3EC] dark:border-[#243044] bg-white dark:bg-[#111827] shadow-2xl py-1.5 z-50 origin-top-left"
                 >
                   <div className="px-3 py-1 text-[11px] font-medium text-slate-400">
                     Switch Subject
@@ -308,7 +327,7 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
             </>
           ) : (
             <>
-              <Check className="w-3 h-3 text-[#3F9E14] dark:text-[#80FF3B]" />
+              <Check className="w-3 h-3 text-[#3F9E14] dark:text-[#80FF3B] be-check-pop" />
               <span>Saved</span>
             </>
           )}
@@ -319,9 +338,9 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
           type="button"
           onClick={onOpenCommandPalette}
           title="Search notes, formulas, and tools (⌘K)"
-          className="hidden lg:inline-flex items-center gap-2 h-8 px-2.5 rounded-lg border border-[#DCE3EC] dark:border-[#222C3E] bg-[#F8FAFC] dark:bg-[#131A26] text-xs text-slate-500 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-800 dark:hover:text-slate-200 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
+          className="group hidden lg:inline-flex items-center gap-2 h-8 px-2.5 rounded-lg border border-[#DCE3EC] dark:border-[#222C3E] bg-[#F8FAFC] dark:bg-[#131A26] text-xs text-slate-500 dark:text-slate-400 hover:border-[#3F9E14]/50 dark:hover:border-[#80FF3B]/45 hover:text-slate-800 dark:hover:text-slate-200 active:scale-[0.97] transition-all duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
         >
-          <Search className="w-3.5 h-3.5" />
+          <Search className="w-3.5 h-3.5 transition-transform duration-150 group-hover:scale-110" />
           <span className="hidden xl:inline">Search</span>
           <kbd className="font-mono text-[10px] text-slate-400">⌘K</kbd>
         </button>
@@ -335,27 +354,51 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
               ? `Focus timer running (${formatTimerClock(focusTimer.secondsLeft)}) — click to open controls`
               : 'Focus timer, ambient sounds & study environment'
           }
-          className={`items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+          className={`group items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium active:scale-[0.96] transition-all duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
             focusTimer?.running
               ? 'inline-flex bg-[#EEF6EA] dark:bg-[#142516] text-[#2E7D10] dark:text-[#80FF3B] font-semibold'
               : 'hidden sm:inline-flex text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#172030]'
           }`}
         >
-          <Timer className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B]" />
+          <Timer className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B] transition-transform duration-180 group-hover:-rotate-12" />
           <span className={focusTimer?.running ? 'font-mono-tabular' : ''}>
             {focusTimer?.running ? formatTimerClock(focusTimer.secondsLeft) : 'Focus'}
           </span>
         </button>
 
-        {/* Light / Dark Mode Switch */}
+        {/* Light / Dark Mode Switch with Crisp Rotational Crossfade */}
         <button
           type="button"
           onClick={onToggleTheme}
           title="Switch Light / Dark theme"
           aria-label="Switch Light or Dark theme"
-          className="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#172030] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
+          className="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#172030] active:scale-90 transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
         >
-          {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          <AnimatePresence mode="wait" initial={false}>
+            {theme === 'dark' ? (
+              <motion.span
+                key="theme-sun"
+                initial={{ opacity: 0, rotate: -70, scale: 0.65 }}
+                animate={{ opacity: 1, rotate: 0, scale: 1 }}
+                exit={{ opacity: 0, rotate: 70, scale: 0.65 }}
+                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                className="inline-flex items-center justify-center"
+              >
+                <Sun className="w-4 h-4 text-amber-400" />
+              </motion.span>
+            ) : (
+              <motion.span
+                key="theme-moon"
+                initial={{ opacity: 0, rotate: 70, scale: 0.65 }}
+                animate={{ opacity: 1, rotate: 0, scale: 1 }}
+                exit={{ opacity: 0, rotate: -70, scale: 0.65 }}
+                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                className="inline-flex items-center justify-center"
+              >
+                <Moon className="w-4 h-4" />
+              </motion.span>
+            )}
+          </AnimatePresence>
         </button>
 
         {/* Clean "More Tools" Menu (Export, Zen Mode, Welcome Guide, Shortcuts — always accessible without crowding top bar) */}
@@ -363,13 +406,15 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
           <button
             type="button"
             onClick={() => {
+              haptics.soft();
+              onCloseMobileDrawers?.();
               setMoreMenuOpen((v) => !v);
               setSubjectMenuOpen(false);
             }}
             aria-expanded={moreMenuOpen}
             aria-label="More workspace tools"
             title="Export, Zen Mode, Welcome Guide & Shortcuts"
-            className={`p-1.5 rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+            className={`p-1.5 rounded-lg cursor-pointer active:scale-90 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
               moreMenuOpen
                 ? 'bg-slate-100 dark:bg-[#172030] text-slate-950 dark:text-white'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#172030]'
@@ -385,7 +430,7 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -4, scale: 0.98 }}
                 transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
-                className="absolute right-0 top-full mt-1.5 w-60 max-w-[calc(100vw-1rem)] max-h-[min(75dvh,380px)] overflow-y-auto overscroll-contain rounded-xl border border-[#DCE3EC] dark:border-[#243044] bg-white dark:bg-[#111827] shadow-2xl py-1.5 z-50 text-xs origin-top-right"
+                className="absolute right-0 top-full mt-1.5 w-64 max-w-[calc(100vw-1rem)] max-h-[min(78dvh,450px)] overflow-y-auto overscroll-contain rounded-xl border border-[#DCE3EC] dark:border-[#243044] bg-white dark:bg-[#111827] shadow-2xl py-1.5 z-50 text-xs origin-top-right"
               >
                 <div className="px-3.5 py-1.5 flex items-center justify-between border-b border-[#EEF2F6] dark:border-[#1E293B] text-[11px] text-slate-400">
                   <span>Workspace Tools</span>
@@ -500,7 +545,69 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
                 <span>Export &amp; Share Link</span>
               </button>
 
-              <div className="my-1 border-t border-[#EEF2F6] dark:border-[#1E293B]" />
+              {onChangeAtmosphere && (
+                <div className="px-3.5 py-2 my-1 border-y border-[#EEF2F6] dark:border-[#1E293B]">
+                  <div className="flex items-center justify-between text-[11px] mb-1.5">
+                    <span className="font-medium text-slate-500 dark:text-slate-400">
+                      Study Environment
+                    </span>
+                    <span className="font-semibold text-slate-800 dark:text-slate-200">
+                      {STUDY_ATMOSPHERES.find((a) => a.id === atmosphere)?.name || 'Alpine Horizon'}
+                    </span>
+                  </div>
+                  <div
+                    role="group"
+                    aria-label="Quick study environment switcher"
+                    className="grid grid-cols-4 gap-1.5"
+                  >
+                    {STUDY_ATMOSPHERES.map((presetItem) => {
+                      const active = atmosphere === presetItem.id;
+                      return (
+                        <button
+                          key={presetItem.id}
+                          type="button"
+                          aria-pressed={active}
+                          aria-label={presetItem.name}
+                          title={`${presetItem.name} — ${presetItem.subtitle}`}
+                          onClick={() => {
+                            haptics.toggle();
+                            onChangeAtmosphere(presetItem.id);
+                          }}
+                          className={`group flex flex-col items-center gap-1 p-1 rounded-lg border transition-all active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+                            active
+                              ? 'border-[#3F9E14] dark:border-[#80FF3B] bg-[#EEF7EA] dark:bg-[#132517]'
+                              : 'border-[#DCE3EC] dark:border-[#222C3E] hover:border-slate-300 dark:hover:border-slate-600'
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="w-full h-3.5 rounded-[4px] border border-black/10 block dark:hidden"
+                            style={{ background: presetItem.swatchLight }}
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="w-full h-3.5 rounded-[4px] border border-white/15 hidden dark:block"
+                            style={{ background: presetItem.swatchDark }}
+                          />
+                          <span
+                            className={`text-[10px] leading-none font-medium ${
+                              active
+                                ? 'text-[#2E7D10] dark:text-[#80FF3B] font-semibold'
+                                : 'text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {ATMOSPHERE_SHORT_LABELS[presetItem.id]}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {!onChangeAtmosphere && (
+                <div className="my-1 border-t border-[#EEF2F6] dark:border-[#1E293B]" />
+              )}
 
               <button
                 type="button"

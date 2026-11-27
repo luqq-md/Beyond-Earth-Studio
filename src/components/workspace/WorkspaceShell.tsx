@@ -44,6 +44,7 @@ import { haptics } from '../../services/haptics';
 import { SmartNoteEditor } from './SmartNoteEditor';
 import { StudyAtmosphere } from './StudyAtmosphere';
 import { WorkspaceTopBar } from './WorkspaceTopBar';
+import { BeyondEarthSplash } from '../BeyondEarthSplash';
 
 // Code-split secondary workspace views & heavy modals for instant workspace boot
 const ProblemSolverView = lazy(() =>
@@ -99,14 +100,7 @@ const TrashBinModal = lazy(() =>
 );
 
 function ViewChunkFallback() {
-  return (
-    <div className="flex-1 flex items-center justify-center p-8 text-xs text-slate-400">
-      <span className="inline-flex items-center gap-2">
-        <span className="w-3.5 h-3.5 rounded-full border-2 border-[#3F9E14]/25 dark:border-[#80FF3B]/25 border-t-[#3F9E14] dark:border-t-[#80FF3B] animate-spin" />
-        <span>Opening tool...</span>
-      </span>
-    </div>
-  );
+  return <BeyondEarthSplash mode="inline" />;
 }
 
 interface WorkspaceShellProps {
@@ -142,9 +136,11 @@ function loadTrashedNotes(): TrashedNoteEntry[] {
   }
 }
 
+const DESKTOP_DOCK_MIN_WIDTH = 1120;
+
 function readInitialDesktop(): boolean {
   if (typeof window === 'undefined') return true;
-  return window.matchMedia('(min-width: 1024px)').matches;
+  return window.innerWidth >= DESKTOP_DOCK_MIN_WIDTH;
 }
 
 export function WorkspaceShell({
@@ -331,21 +327,25 @@ export function WorkspaceShell({
     [activeNoteId, navigateWorkspace],
   );
 
-  // Responsive viewport listener for automatic mobile drawer behavior
+  // Responsive viewport listener (both matchMedia & window resize) for reliable tablet/mobile drawer switching
   useEffect(() => {
-    const mq = window.matchMedia('(min-width: 1024px)');
-    const onChange = (e: MediaQueryListEvent) => {
-      setIsDesktop(e.matches);
-      if (!e.matches) {
-        setLeftOpen(false);
-        setRightOpen(false);
-      } else {
-        setLeftOpen(true);
-        setRightOpen(true);
-      }
+    const mq = window.matchMedia(`(min-width: ${DESKTOP_DOCK_MIN_WIDTH}px)`);
+    const syncViewport = () => {
+      const nextDesktop = window.innerWidth >= DESKTOP_DOCK_MIN_WIDTH;
+      setIsDesktop((prev) => {
+        if (prev === nextDesktop) return prev;
+        setLeftOpen(nextDesktop);
+        setRightOpen(nextDesktop);
+        return nextDesktop;
+      });
     };
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
+    syncViewport();
+    mq.addEventListener('change', syncViewport);
+    window.addEventListener('resize', syncViewport, { passive: true });
+    return () => {
+      mq.removeEventListener('change', syncViewport);
+      window.removeEventListener('resize', syncViewport);
+    };
   }, []);
 
   // Detect incoming #share=... study-group links on load or hashchange
@@ -383,14 +383,36 @@ export function WorkspaceShell({
     };
   }, []);
 
-  // Sync Tailwind dark mode class
+  // Sync Tailwind dark mode class in one clean, synchronized frame
   useEffect(() => {
+    const root = document.documentElement;
     const isDark = workspace.profile.theme === 'dark';
-    document.documentElement.classList.toggle('dark', isDark);
+    const currentlyDark = root.classList.contains('dark');
+    if (currentlyDark === isDark) return;
+
+    root.classList.add('theme-switching');
+    root.classList.toggle('dark', isDark);
+    // Force style recalculation so all backgrounds snap together before restoring micro-transitions
+    void root.offsetHeight;
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        root.classList.remove('theme-switching');
+      });
+    });
     return () => {
-      document.documentElement.classList.remove('dark');
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+      root.classList.remove('theme-switching');
     };
   }, [workspace.profile.theme]);
+
+  useEffect(() => {
+    return () => {
+      document.documentElement.classList.remove('dark');
+      document.documentElement.classList.remove('theme-switching');
+    };
+  }, []);
 
   // Sync with Cloud SQL when user signs in via Google
   useEffect(() => {
@@ -443,14 +465,38 @@ export function WorkspaceShell({
       } else if (!isTyping && e.key === '?') {
         e.preventDefault();
         setShortcutsOpen((v) => !v);
-      } else if (e.key === 'Escape' && !isDesktop && (leftOpen || rightOpen)) {
-        setLeftOpen(false);
-        setRightOpen(false);
+      } else if (e.key === 'Escape') {
+        if (paletteOpen) setPaletteOpen(false);
+        else if (trashOpen) setTrashOpen(false);
+        else if (shortcutsOpen) setShortcutsOpen(false);
+        else if (focusModalOpen) setFocusModalOpen(false);
+        else if (exportModalOpen) setExportModalOpen(false);
+        else if (starterPacksOpen) setStarterPacksOpen(false);
+        else if (tourOpen) setTourOpen(false);
+        else if (captureModal.open) setCaptureModal((prev) => ({ ...prev, open: false }));
+        else if (shareModal.open) setShareModal({ open: false, bundle: null });
+        else if (!isDesktop && (leftOpen || rightOpen)) {
+          setLeftOpen(false);
+          setRightOpen(false);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isDesktop, leftOpen, rightOpen]);
+  }, [
+    isDesktop,
+    leftOpen,
+    rightOpen,
+    paletteOpen,
+    trashOpen,
+    shortcutsOpen,
+    focusModalOpen,
+    exportModalOpen,
+    starterPacksOpen,
+    tourOpen,
+    captureModal.open,
+    shareModal.open,
+  ]);
 
   const activeNote = useMemo(
     () => workspace.notes.find((n) => n.id === activeNoteId) || workspace.notes[0] || null,
@@ -565,7 +611,11 @@ export function WorkspaceShell({
 
   const handleCreateNote = useCallback(
     (subjectIdOverride?: string) => {
-      const sid = subjectIdOverride || activeSubjectId || workspace.subjects[0]?.id || 'subj-dsa';
+      const sid =
+        subjectIdOverride ||
+        activeSubjectId ||
+        workspaceRef.current.subjects[0]?.id ||
+        'subj-dsa';
       const ts = Date.now();
       const newNote: Note = {
         id: `note-${ts}`,
@@ -583,7 +633,7 @@ export function WorkspaceShell({
       void syncCloud((t) => cloudWorkspaceApi.saveNote(t, newNote));
       notify('Created a blank page.');
     },
-    [activeSubjectId, workspace.subjects, navigateWorkspace, syncCloud, notify],
+    [activeSubjectId, navigateWorkspace, syncCloud, notify],
   );
 
   const handleCreateNoteFromTemplate = useCallback(
@@ -681,7 +731,7 @@ export function WorkspaceShell({
 
   const handleRenameNote = useCallback(
     (noteId: string, newTitle: string) => {
-      const target = workspace.notes.find((n) => n.id === noteId);
+      const target = workspaceRef.current.notes.find((n) => n.id === noteId);
       if (!target) return;
       const updated = { ...target, title: newTitle, updatedAt: new Date().toISOString() };
       setWorkspace((prev) => ({
@@ -691,7 +741,7 @@ export function WorkspaceShell({
       void syncCloud((t) => cloudWorkspaceApi.saveNote(t, updated));
       notify(`Renamed note to "${newTitle}".`);
     },
-    [workspace.notes, syncCloud, notify],
+    [syncCloud, notify],
   );
 
   const handleRestoreNote = useCallback(
@@ -755,6 +805,7 @@ export function WorkspaceShell({
         noteId,
         target?.subjectId || activeSubjectId,
       );
+      const nextNoteObj = workspaceRef.current.notes.find((n) => n.id === nextNoteId);
       setWorkspace((prev) => ({
         ...prev,
         notes: prev.notes.filter((n) => n.id !== noteId),
@@ -762,11 +813,14 @@ export function WorkspaceShell({
       }));
       if (activeNoteId === noteId) {
         setActiveNoteId(nextNoteId);
+        if (nextNoteObj?.subjectId) {
+          setActiveSubjectId(nextNoteObj.subjectId);
+        }
       }
       void syncCloud((t) => cloudWorkspaceApi.deleteNote(t, noteId));
       haptics.warning();
       notify(
-        `Moved "${target?.title || 'Note'}" to Trash.`,
+        `Moved "${target?.title?.trim() || 'Untitled'}" to Trash.`,
         trashedEntry
           ? {
               label: 'Undo',
@@ -775,7 +829,7 @@ export function WorkspaceShell({
           : undefined,
       );
     },
-    [activeNoteId, syncCloud, notify, handleRestoreNote],
+    [activeNoteId, activeSubjectId, syncCloud, notify, handleRestoreNote],
   );
 
   const handlePermanentDeleteNote = useCallback(
@@ -811,7 +865,7 @@ export function WorkspaceShell({
       const newSubject: Subject = {
         id: `subj-${Date.now()}`,
         name,
-        color: palette[workspace.subjects.length % palette.length],
+        color: palette[workspaceRef.current.subjects.length % palette.length],
         icon: 'book',
         examDate,
         examTitle,
@@ -822,7 +876,7 @@ export function WorkspaceShell({
       void syncCloud((t) => cloudWorkspaceApi.saveSubject(t, newSubject));
       notify(`Added subject "${name}".`);
     },
-    [workspace.subjects.length, syncCloud, notify],
+    [syncCloud, notify],
   );
 
   const handleUpdateSubject = useCallback(
@@ -838,20 +892,21 @@ export function WorkspaceShell({
 
   const handleRenameSubject = useCallback(
     (subjectId: string, newName: string) => {
-      const target = workspace.subjects.find((s) => s.id === subjectId);
+      const target = workspaceRef.current.subjects.find((s) => s.id === subjectId);
       if (!target) return;
       const updated = { ...target, name: newName };
       handleUpdateSubject(updated);
       notify(`Renamed subject to "${newName}".`);
     },
-    [workspace.subjects, handleUpdateSubject, notify],
+    [handleUpdateSubject, notify],
   );
 
   const handleDeleteSubject = useCallback(
     (subjectId: string) => {
-      if (workspace.subjects.length <= 1) return;
-      const nextSubjects = workspace.subjects.filter((s) => s.id !== subjectId);
-      const nextNotes = workspace.notes.filter((n) => n.subjectId !== subjectId);
+      const current = workspaceRef.current;
+      if (current.subjects.length <= 1) return;
+      const nextSubjects = current.subjects.filter((s) => s.id !== subjectId);
+      const nextNotes = current.notes.filter((n) => n.subjectId !== subjectId);
       setWorkspace((prev) => ({
         ...prev,
         subjects: prev.subjects.filter((s) => s.id !== subjectId),
@@ -868,7 +923,7 @@ export function WorkspaceShell({
       void syncCloud((t) => cloudWorkspaceApi.deleteSubject(t, subjectId));
       notify('Deleted subject and its notes.');
     },
-    [workspace.subjects, workspace.notes, activeSubjectId, activeNoteId, syncCloud, notify],
+    [activeSubjectId, activeNoteId, syncCloud, notify],
   );
 
   const handleImportSharedBundle = useCallback(
@@ -1008,13 +1063,13 @@ export function WorkspaceShell({
   );
 
   const handleToggleTheme = useCallback(() => {
-    const nextTheme = workspace.profile.theme === 'dark' ? 'light' : 'dark';
+    const nextTheme = workspaceRef.current.profile.theme === 'dark' ? 'light' : 'dark';
     setWorkspace((prev) => ({
       ...prev,
       profile: { ...prev.profile, theme: nextTheme },
     }));
     void syncCloud((t) => cloudWorkspaceApi.updateProfile(t, { theme: nextTheme }));
-  }, [workspace.profile.theme, syncCloud]);
+  }, [syncCloud]);
 
   const handleHighlightConcept = useCallback(
     (keyword: string) => {
@@ -1233,6 +1288,12 @@ export function WorkspaceShell({
 
   const handleCloseLeftDrawer = useCallback(() => setLeftOpen(false), []);
   const handleCloseRightDrawer = useCallback(() => setRightOpen(false), []);
+  const handleCloseMobileDrawers = useCallback(() => {
+    if (!isDesktop) {
+      setLeftOpen(false);
+      setRightOpen(false);
+    }
+  }, [isDesktop]);
 
   const handleChangeAtmosphere = useCallback((next: StudyAtmosphereId) => {
     setAtmosphere(next);
@@ -1423,7 +1484,10 @@ export function WorkspaceShell({
   );
 
   return (
-    <div className="relative w-full h-dvh flex flex-col overflow-hidden bg-[#F8FAFC] dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100">
+    <div
+      data-atmosphere={atmosphere}
+      className="relative w-full h-dvh flex flex-col overflow-hidden bg-[var(--be-env-canvas)] text-slate-900 dark:text-slate-100"
+    >
       {/* Subtle Ambient Study Environment Backdrop */}
       <StudyAtmosphere atmosphere={atmosphere} />
 
@@ -1436,6 +1500,7 @@ export function WorkspaceShell({
         activeViewLabel={VIEW_LABELS[activeView]}
         saveStatus={saveStatus}
         theme={workspace.profile.theme}
+        atmosphere={atmosphere}
         zenMode={zenMode}
         leftOpen={leftOpen}
         rightOpen={rightOpen}
@@ -1463,7 +1528,9 @@ export function WorkspaceShell({
         onOpenExport={handleOpenExport}
         onToggleZen={handleToggleZen}
         onToggleTheme={handleToggleThemeWithHaptic}
+        onChangeAtmosphere={handleChangeAtmosphere}
         onToggleHaptics={handleToggleHaptics}
+        onCloseMobileDrawers={handleCloseMobileDrawers}
       />
 
       {/* Collapsible Study Roadmap */}
@@ -1507,6 +1574,7 @@ export function WorkspaceShell({
             />
             <div
               aria-hidden={!leftOpen}
+              inert={!leftOpen ? true : undefined}
               className={`no-print fixed top-12 bottom-0 left-0 z-40 shadow-2xl will-change-transform transition-[transform,visibility] duration-180 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                 leftOpen ? 'translate-x-0 visible pointer-events-auto' : '-translate-x-full invisible pointer-events-none'
               }`}
@@ -1516,18 +1584,16 @@ export function WorkspaceShell({
           </>
         )}
 
-        {/* Center Canvas (Editor or Lazy-Loaded Mastery Suite Views) */}
+        {/* Center Canvas (Editor or Lazy-Loaded Mastery Suite Views — instant zero-wait view switching) */}
         <main className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
           <Suspense fallback={<ViewChunkFallback />}>
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={activeView}
-                initial={{ opacity: 0, y: 3 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -2 }}
-                transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
-                className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden"
-              >
+            <motion.div
+              key={activeView}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.11, ease: [0.16, 1, 0.3, 1] }}
+              className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden"
+            >
                 {activeView === 'editor' && (
                   <SmartNoteEditor
                     note={activeNote}
@@ -1638,8 +1704,7 @@ export function WorkspaceShell({
                     xp={workspace.profile.xp}
                   />
                 )}
-              </motion.div>
-            </AnimatePresence>
+            </motion.div>
           </Suspense>
         </main>
 
@@ -1671,6 +1736,7 @@ export function WorkspaceShell({
             />
             <div
               aria-hidden={!rightOpen}
+              inert={!rightOpen ? true : undefined}
               className={`no-print fixed top-12 bottom-0 right-0 z-40 shadow-2xl will-change-transform transition-[transform,visibility] duration-180 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                 rightOpen ? 'translate-x-0 visible pointer-events-auto' : 'translate-x-full invisible pointer-events-none'
               }`}

@@ -6,6 +6,10 @@ export interface StudyAtmospherePreset {
   subtitle: string;
   swatchLight: string;
   swatchDark: string;
+  recommendedSound: {
+    track: 'rain' | 'lofi' | 'coffee' | 'white' | null;
+    label: string;
+  };
 }
 
 export const STUDY_ATMOSPHERES: StudyAtmospherePreset[] = [
@@ -13,29 +17,33 @@ export const STUDY_ATMOSPHERES: StudyAtmospherePreset[] = [
     id: 'clean',
     name: 'Studio Clean',
     subtitle: 'Crisp distraction-free paper & obsidian',
-    swatchLight: 'linear-gradient(135deg, #F8FAFC 0%, #EEF4FA 100%)',
-    swatchDark: 'linear-gradient(135deg, #0B0F17 0%, #131B29 100%)',
+    swatchLight: 'linear-gradient(135deg, #F8FAFC 0%, #E6EEF8 100%)',
+    swatchDark: 'linear-gradient(135deg, #0B0F17 0%, #151F30 100%)',
+    recommendedSound: { track: null, label: 'Quiet room' },
   },
   {
     id: 'alpine',
     name: 'Alpine Horizon',
     subtitle: 'Sunlit mountain sky & fresh meadow mist',
-    swatchLight: 'linear-gradient(135deg, #E8F6FE 0%, #EFFAE8 100%)',
-    swatchDark: 'linear-gradient(135deg, #0B1622 0%, #0D1F18 100%)',
+    swatchLight: 'linear-gradient(135deg, #DDF2FE 0%, #E7F9E0 100%)',
+    swatchDark: 'linear-gradient(135deg, #091826 0%, #0B2118 100%)',
+    recommendedSound: { track: 'rain', label: 'Soft Rain' },
   },
   {
     id: 'library',
     name: 'Warm Library',
     subtitle: 'Soft golden desk-lamp parchment glow',
-    swatchLight: 'linear-gradient(135deg, #FDF8EE 0%, #F7EFE0 100%)',
-    swatchDark: 'linear-gradient(135deg, #16120D 0%, #1A1612 100%)',
+    swatchLight: 'linear-gradient(135deg, #FCF3DF 0%, #F4E6CE 100%)',
+    swatchDark: 'linear-gradient(135deg, #1A140D 0%, #221B12 100%)',
+    recommendedSound: { track: 'coffee', label: 'Library Murmur' },
   },
   {
     id: 'aurora',
     name: 'Midnight Aurora',
     subtitle: 'Tranquil emerald & polar-night zenith',
-    swatchLight: 'linear-gradient(135deg, #EAF7F2 0%, #EDF2FC 100%)',
-    swatchDark: 'linear-gradient(135deg, #07151A 0%, #0D1829 100%)',
+    swatchLight: 'linear-gradient(135deg, #DFF6EE 0%, #E2EEFC 100%)',
+    swatchDark: 'linear-gradient(135deg, #061A1E 0%, #0C1B2E 100%)',
+    recommendedSound: { track: 'lofi', label: 'Lo-Fi Chords' },
   },
 ];
 

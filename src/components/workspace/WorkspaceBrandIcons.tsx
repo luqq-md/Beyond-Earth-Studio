@@ -66,9 +66,10 @@ export const StudyToolsTriggerIcon = memo(function StudyToolsTriggerIcon({
       <g
         style={{
           transformOrigin: '14.625px 5.375px',
-          transform: active ? 'rotate(45deg) scale(1.04)' : 'rotate(0deg) scale(1)',
-          transition: 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)',
+          transform: active ? 'rotate(45deg) scale(1.06)' : 'rotate(0deg) scale(1)',
+          transition: 'transform 200ms cubic-bezier(0.16, 1, 0.3, 1)',
         }}
+        className="group-hover:scale-110"
       >
         <rect
           x="12"
@@ -79,7 +80,7 @@ export const StudyToolsTriggerIcon = memo(function StudyToolsTriggerIcon({
           className={
             active
               ? 'fill-[#3F9E14] stroke-[#3F9E14] dark:fill-[#80FF3B] dark:stroke-[#80FF3B]'
-              : 'fill-[#3F9E14]/20 stroke-[#3F9E14] dark:fill-[#80FF3B]/20 dark:stroke-[#80FF3B]'
+              : 'fill-[#3F9E14]/20 stroke-[#3F9E14] dark:fill-[#80FF3B]/20 dark:stroke-[#80FF3B] transition-colors duration-150 group-hover:fill-[#3F9E14]/35 dark:group-hover:fill-[#80FF3B]/35'
           }
           strokeWidth="1.5"
         />
@@ -104,7 +105,7 @@ export const AIBuddyTriggerIcon = memo(function AIBuddyTriggerIcon({
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
-      className={className}
+      className={`${className} transition-transform duration-180 group-hover:scale-105`}
     >
       {/* Clean geometric chat bubble silhouette */}
       <path
@@ -121,15 +122,15 @@ export const AIBuddyTriggerIcon = memo(function AIBuddyTriggerIcon({
         d="M10 5.55L10.92 7.98L13.35 8.9L10.92 9.82L10 12.25L9.08 9.82L6.65 8.9L9.08 7.98L10 5.55Z"
         style={{
           transformOrigin: '10px 8.9px',
-          transform: active ? 'scale(1.08) rotate(0deg)' : 'scale(0.96) rotate(-8deg)',
-          transition: 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)',
+          transform: active ? 'scale(1.1) rotate(0deg)' : 'scale(0.96) rotate(-10deg)',
+          transition: 'transform 200ms cubic-bezier(0.16, 1, 0.3, 1)',
         }}
         className={
           onDark
             ? 'fill-[#80FF3B]'
             : active
               ? 'fill-[#3F9E14] dark:fill-[#80FF3B]'
-              : 'fill-[#3F9E14] dark:fill-[#80FF3B] opacity-85'
+              : 'fill-[#3F9E14] dark:fill-[#80FF3B] opacity-90'
         }
       />
       {/* Companion micro-orbit accent dot */}
@@ -137,13 +138,14 @@ export const AIBuddyTriggerIcon = memo(function AIBuddyTriggerIcon({
         cx="14.5"
         cy="6.1"
         r="1.05"
-        className={
+        className={`transition-transform duration-200 group-hover:scale-125 ${
           onDark
             ? 'fill-[#80FF3B]'
             : active
               ? 'fill-[#3F9E14] dark:fill-[#80FF3B]'
-              : 'fill-current opacity-55'
-        }
+              : 'fill-current opacity-60'
+        }`}
+        style={{ transformOrigin: '14.5px 6.1px' }}
       />
     </svg>
   );

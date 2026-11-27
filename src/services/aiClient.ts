@@ -14,17 +14,36 @@ import type {
   SummaryMode,
 } from '../types/workspace';
 
+const LONG_ENDPOINTS = new Set(['audio', 'exam-generate', 'exam-grade', 'study-plan', 'transcribe-lecture']);
+
 async function postAi<T>(endpoint: string, payload: Record<string, unknown>): Promise<T> {
-  const res = await fetch(`/api/ai/${endpoint}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data.error || `AI request failed (${res.status})`);
+  const controller = new AbortController();
+  const timeoutMs = LONG_ENDPOINTS.has(endpoint) ? 65000 : 45000;
+  const timeoutId = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const res = await fetch(`/api/ai/${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Study assistant returned an error (${res.status}).`);
+    }
+    return data as T;
+  } catch (err: unknown) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Request timed out — please try again in a moment.');
+    }
+    if (err instanceof TypeError) {
+      throw new Error('Could not reach the study server. Check your connection and try again.');
+    }
+    throw err;
+  } finally {
+    globalThis.clearTimeout(timeoutId);
   }
-  return data as T;
 }
 
 export const aiClient = {
@@ -69,49 +88,57 @@ export const aiClient = {
     const decoder = new TextDecoder();
     let buffer = '';
 
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
 
-      const frames = buffer.split('\n\n');
-      buffer = frames.pop() ?? '';
+        const frames = buffer.split('\n\n');
+        buffer = frames.pop() ?? '';
 
-      for (const frame of frames) {
-        const line = frame
-          .split('\n')
-          .find((l) => l.startsWith('data:'));
-        if (!line) continue;
-        const jsonStr = line.slice(5).trim();
-        if (!jsonStr) continue;
-        let parsed: {
-          delta?: string;
-          sources?: GroundedWebSource[];
-          done?: boolean;
-          error?: string;
-        };
-        try {
-          parsed = JSON.parse(jsonStr) as {
+        for (const frame of frames) {
+          const line = frame
+            .split('\n')
+            .find((l) => l.startsWith('data:'));
+          if (!line) continue;
+          const jsonStr = line.slice(5).trim();
+          if (!jsonStr) continue;
+          let parsed: {
             delta?: string;
             sources?: GroundedWebSource[];
             done?: boolean;
             error?: string;
           };
-        } catch {
-          continue;
+          try {
+            parsed = JSON.parse(jsonStr) as {
+              delta?: string;
+              sources?: GroundedWebSource[];
+              done?: boolean;
+              error?: string;
+            };
+          } catch {
+            continue;
+          }
+          if (parsed.error) {
+            throw new Error(parsed.error);
+          }
+          if (parsed.delta) {
+            options.onDelta(parsed.delta);
+          }
+          if (Array.isArray(parsed.sources) && parsed.sources.length > 0) {
+            options.onSources?.(parsed.sources);
+          }
+          if (parsed.done) {
+            return;
+          }
         }
-        if (parsed.error) {
-          throw new Error(parsed.error);
-        }
-        if (parsed.delta) {
-          options.onDelta(parsed.delta);
-        }
-        if (Array.isArray(parsed.sources) && parsed.sources.length > 0) {
-          options.onSources?.(parsed.sources);
-        }
-        if (parsed.done) {
-          return;
-        }
+      }
+    } finally {
+      try {
+        reader.releaseLock();
+      } catch {
+        // Ignore already-released reader
       }
     }
   },

@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <link rel="icon" href="/favicon.ico" />
     <title>Beyond Earth Study — All-in-One AI Student Notes & Exam Mastery</title>
     <meta
@@ -22,6 +22,29 @@
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('beyond_earth_study_workspace_v1');
+          var theme = null;
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            var saved = parsed && ((parsed.profile && parsed.profile.theme) || parsed.theme);
+            if (saved === 'dark' || saved === 'light') {
+              theme = saved;
+            }
+          }
+          if (!theme && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+            theme = 'dark';
+          }
+          if (theme === 'dark') {
+            document.documentElement.classList.add('dark');
+          } else {
+            document.documentElement.classList.remove('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="bg-[#F6F8FB] dark:bg-[#090D12] text-slate-900 dark:text-slate-100 antialiased selection:bg-[#80FF3B] selection:text-zinc-950">
     <div id="root"></div>

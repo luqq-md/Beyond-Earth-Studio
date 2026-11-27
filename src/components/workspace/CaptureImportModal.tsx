@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import { Camera, FileText, Loader2, Mic, Square, Upload, X } from 'lucide-react';
 import { aiClient } from '../../services/aiClient';
 import type { Note, NoteBlock } from '../../types/workspace';
@@ -22,13 +23,51 @@ export function CaptureImportModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Scanner state
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [imageBase64, setImageBase64] = useState<string>('');
+  const [imageMime, setImageMime] = useState<string>('image/jpeg');
+
+  // Lecture recorder state
+  const [recording, setRecording] = useState(false);
+  const [liveTranscript, setLiveTranscript] = useState('');
+  const [recordedAudioBase64, setRecordedAudioBase64] = useState<string | null>(null);
+  const [recordedMime, setRecordedMime] = useState<string>('audio/webm');
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const speechRecRef = useRef<{ stop: () => void } | null>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
+
+  // Markdown import state
+  const [mdTitle, setMdTitle] = useState('');
+  const [mdBody, setMdBody] = useState('');
+
+  const safeStopCaptureStreams = () => {
+    try {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+      }
+    } catch {
+      // ignore inactive recorder
+    } finally {
+      mediaRecorderRef.current = null;
+    }
+    try {
+      speechRecRef.current?.stop();
+    } catch {
+      // ignore inactive speech recognition
+    } finally {
+      speechRecRef.current = null;
+    }
+  };
+
   useEffect(() => {
     if (open) {
       setTab(initialTab);
       setError(null);
     } else {
-      mediaRecorderRef.current?.stop();
-      speechRecRef.current?.stop();
+      safeStopCaptureStreams();
       setRecording(false);
     }
   }, [open, initialTab]);
@@ -44,34 +83,19 @@ export function CaptureImportModal({
 
   useEffect(() => {
     return () => {
-      mediaRecorderRef.current?.stop();
-      speechRecRef.current?.stop();
+      safeStopCaptureStreams();
     };
   }, []);
-
-  // Scanner state
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [imageBase64, setImageBase64] = useState<string>('');
-  const [imageMime, setImageMime] = useState<string>('image/jpeg');
-
-  // Lecture recorder state
-  const [recording, setRecording] = useState(false);
-  const [liveTranscript, setLiveTranscript] = useState('');
-  const [recordedAudioBase64, setRecordedAudioBase64] = useState<string | null>(null);
-  const [recordedMime, setRecordedMime] = useState<string>('audio/webm');
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
-  const speechRecRef = useRef<{ stop: () => void } | null>(null);
-
-  // Markdown import state
-  const [mdTitle, setMdTitle] = useState('');
-  const [mdBody, setMdBody] = useState('');
 
   if (!open) return null;
 
   const handleImageFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setError('Image is larger than 10 MB. Please choose a smaller photo.');
+      return;
+    }
     setError(null);
     setImageMime(file.type || 'image/jpeg');
     const reader = new FileReader();
@@ -80,6 +104,9 @@ export function CaptureImportModal({
       setPreviewUrl(dataUrl);
       const commaIdx = dataUrl.indexOf(',');
       setImageBase64(commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : '');
+    };
+    reader.onerror = () => {
+      setError('Could not read the selected image file. Please try another photo.');
     };
     reader.readAsDataURL(file);
   };
@@ -93,12 +120,13 @@ export function CaptureImportModal({
         base64Data: imageBase64,
         mimeType: imageMime,
       });
-      const blocks: NoteBlock[] = res.blocks.map((b, i) => ({
+      const rawBlocks = Array.isArray(res.blocks) ? res.blocks : [];
+      const blocks: NoteBlock[] = rawBlocks.map((b, i) => ({
         id: `scan-${Date.now()}-${i}`,
         type: (['heading', 'paragraph', 'checklist', 'callout', 'latex', 'code'].includes(b.type)
           ? b.type
           : 'paragraph') as NoteBlock['type'],
-        content: b.content,
+        content: b.content || '',
         calloutTone: b.calloutTone,
       }));
       onCreateNoteFromCapture({
@@ -112,6 +140,8 @@ export function CaptureImportModal({
         splitSource: null,
         updatedAt: new Date().toISOString(),
       });
+      setPreviewUrl(null);
+      setImageBase64('');
       onClose();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Image scanning failed.');
@@ -135,9 +165,11 @@ export function CaptureImportModal({
       };
       mr.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
+        if (!openRef.current) return;
         const blob = new Blob(audioChunksRef.current, { type: mr.mimeType || 'audio/webm' });
         const reader = new FileReader();
         reader.onloadend = () => {
+          if (!openRef.current) return;
           const dataUrl = String(reader.result || '');
           const idx = dataUrl.indexOf(',');
           setRecordedAudioBase64(idx >= 0 ? dataUrl.slice(idx + 1) : null);
@@ -163,8 +195,8 @@ export function CaptureImportModal({
         rec.continuous = true;
         rec.interimResults = true;
         rec.onresult = (ev) => {
-          const text = Array.from(ev.results)
-            .map((r) => r[0].transcript)
+          const text = Array.from(ev.results || [])
+            .map((r) => r?.[0]?.transcript || '')
             .join(' ');
           setLiveTranscript(text);
         };
@@ -177,8 +209,7 @@ export function CaptureImportModal({
   };
 
   const stopRecording = () => {
-    mediaRecorderRef.current?.stop();
-    speechRecRef.current?.stop();
+    safeStopCaptureStreams();
     setRecording(false);
   };
 
@@ -195,12 +226,13 @@ export function CaptureImportModal({
         mimeType: recordedMime,
         rawTranscript: liveTranscript.trim() || undefined,
       });
-      const blocks: NoteBlock[] = res.blocks.map((b, i) => ({
+      const rawBlocks = Array.isArray(res.blocks) ? res.blocks : [];
+      const blocks: NoteBlock[] = rawBlocks.map((b, i) => ({
         id: `lec-${Date.now()}-${i}`,
         type: (['heading', 'paragraph', 'checklist', 'callout', 'latex'].includes(b.type)
           ? b.type
           : 'paragraph') as NoteBlock['type'],
-        content: b.content,
+        content: b.content || '',
         calloutTone: b.calloutTone,
       }));
       onCreateNoteFromCapture({
@@ -210,10 +242,12 @@ export function CaptureImportModal({
         title: res.title || 'Structured Lecture Note',
         tags: ['lecture', 'transcribed'],
         isFavorite: false,
-        blocks,
+        blocks: blocks.length ? blocks : [{ id: `b-${Date.now()}`, type: 'paragraph', content: liveTranscript.trim() }],
         splitSource: null,
         updatedAt: new Date().toISOString(),
       });
+      setLiveTranscript('');
+      setRecordedAudioBase64(null);
       onClose();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Lecture structuring failed.');
@@ -259,18 +293,26 @@ export function CaptureImportModal({
       splitSource: null,
       updatedAt: new Date().toISOString(),
     });
+    setMdTitle('');
+    setMdBody('');
     onClose();
   };
 
   return (
-    <div
+    <motion.div
       role="dialog"
       aria-modal="true"
       aria-label="Multi-Modal Note Capture"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.14 }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-[2px]"
       onClick={onClose}
     >
-      <div
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95, y: 10 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ type: 'spring', stiffness: 480, damping: 34 }}
         className="w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain rounded-2xl bg-white dark:bg-[#111722] border border-[#DCE3EC] dark:border-[#222C3E] p-5 sm:p-6 shadow-2xl space-y-5"
         onClick={(e) => e.stopPropagation()}
       >
@@ -439,7 +481,7 @@ export function CaptureImportModal({
             </button>
           </div>
         )}
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }

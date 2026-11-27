@@ -65,7 +65,7 @@ export function ResearchFactCheckView({
     const text = (overrideQuery ?? query).trim();
 
     if (activeMode === 'research' && !text) {
-      setError('Type a topic or question to search with live Google Search.');
+      setError('Type a topic or question to search live web sources.');
       return;
     }
     if (activeMode === 'fact-check' && !text && !activeNotePlainText) {
@@ -118,12 +118,13 @@ export function ResearchFactCheckView({
         content: result.answerMarkdown,
       },
     ];
-    if (result.sources.length > 0) {
+    const sources = Array.isArray(result.sources) ? result.sources : [];
+    if (sources.length > 0) {
       blocks.push({
         id: `res-${ts}-src`,
         type: 'callout',
         calloutTone: 'info',
-        content: `Verified Sources:\n${result.sources.map((s, i) => `${i + 1}. ${s.title} (${s.domain}) — ${s.url}`).join('\n')}`,
+        content: `Verified Sources:\n${sources.map((s, i) => `${i + 1}. ${s.title} (${s.domain}) — ${s.url}`).join('\n')}`,
       });
     }
     return blocks;
@@ -156,7 +157,7 @@ export function ResearchFactCheckView({
         <ToolHelpBanner
           toolId="research"
           title="Live Web Research & Fact-Checker"
-          whatItDoes="Searches live Google Search results so you can double-check facts, dates, or formulas in your notes — and save verified answers with clickable source links."
+          whatItDoes="Searches live web sources so you can double-check facts, dates, or formulas in your notes — and save verified answers with clickable source links."
           steps={[
             'Pick "Research a Topic" to look up anything, or "Fact-Check Active Note" to verify your current study note.',
             'Click Run Live Search to check current web sources and review every clickable link below the answer.',
@@ -169,7 +170,7 @@ export function ResearchFactCheckView({
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#3F9E14] dark:text-[#80FF3B]">
               <Globe className="w-4 h-4" />
-              <span>Powered by Live Google Search Grounding</span>
+              <span>Live Web Search &amp; Citations</span>
             </div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white mt-1">
               Research &amp; Fact-Check With Verified Sources
@@ -241,7 +242,7 @@ export function ResearchFactCheckView({
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Checks dates, formulas, definitions, and factual claims in your open note against
-                live Google Search.
+                live web sources.
               </p>
             </div>
             <button
@@ -312,7 +313,10 @@ export function ResearchFactCheckView({
         )}
 
         {/* Research / Fact-Check Output */}
-        {result && (
+        {result && (() => {
+          const sources = Array.isArray(result.sources) ? result.sources : [];
+          const queries = Array.isArray(result.searchQueries) ? result.searchQueries : [];
+          return (
           <div className="space-y-4">
             <div className="rounded-xl border border-[#DCE3EC] dark:border-[#222C3E] bg-white dark:bg-[#131A26] overflow-hidden">
               <div className="px-4 py-3 border-b border-[#E5ECF4] dark:border-[#1E2738] bg-[#F8FAFC] dark:bg-[#0F1623] flex flex-wrap items-center justify-between gap-3">
@@ -320,8 +324,8 @@ export function ResearchFactCheckView({
                   <CheckCircle2 className="w-4 h-4" />
                   <span>
                     {mode === 'fact-check' ? 'Live Fact-Check Report' : 'Verified Web Summary'} ·{' '}
-                    <span className="font-mono-tabular">{result.sources.length}</span> source
-                    {result.sources.length === 1 ? '' : 's'}
+                    <span className="font-mono-tabular">{sources.length}</span> source
+                    {sources.length === 1 ? '' : 's'}
                   </span>
                 </div>
 
@@ -329,7 +333,7 @@ export function ResearchFactCheckView({
                   <button
                     type="button"
                     onClick={handleInsertIntoNote}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#3F9E14] dark:bg-[#80FF3B] text-white dark:text-zinc-950 text-xs font-semibold cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#3F9E14] dark:bg-[#80FF3B] text-white dark:text-zinc-950 text-xs font-semibold cursor-pointer whitespace-nowrap"
                   >
                     <BookmarkPlus className="w-3.5 h-3.5" />
                     <span>Insert Into Active Note</span>
@@ -337,7 +341,7 @@ export function ResearchFactCheckView({
                   <button
                     type="button"
                     onClick={handleSaveNewNote}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DCE3EC] dark:border-[#2A374E] bg-white dark:bg-[#161F2E] text-slate-700 dark:text-slate-200 text-xs font-medium hover:border-slate-400 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DCE3EC] dark:border-[#2A374E] bg-white dark:bg-[#161F2E] text-slate-700 dark:text-slate-200 text-xs font-medium hover:border-slate-400 cursor-pointer whitespace-nowrap"
                   >
                     <FilePlus2 className="w-3.5 h-3.5" />
                     <span>Save as New Note</span>
@@ -349,11 +353,11 @@ export function ResearchFactCheckView({
                 <RichMathText text={result.answerMarkdown} />
               </div>
 
-              {result.searchQueries && result.searchQueries.length > 0 && (
+              {queries.length > 0 && (
                 <div className="px-5 pb-4 text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-1">
                   <Sparkles className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B]" />
-                  <span className="font-medium">Google Searches run:</span>
-                  <span>{result.searchQueries.join(' · ')}</span>
+                  <span className="font-medium">Web queries checked:</span>
+                  <span>{queries.join(' · ')}</span>
                 </div>
               )}
             </div>
@@ -363,21 +367,21 @@ export function ResearchFactCheckView({
               <div className="flex items-center justify-between">
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
                   <Globe className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B]" />
-                  <span>Verified Web Sources ({result.sources.length})</span>
+                  <span>Verified Web Sources ({sources.length})</span>
                 </h2>
                 <span className="text-[11px] text-slate-400">Opens in a new tab</span>
               </div>
 
-              {result.sources.length === 0 ? (
+              {sources.length === 0 ? (
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   No direct external web URLs were returned for this query. Try asking a more
                   specific factual question to pull cited web sources.
                 </p>
               ) : (
                 <div className="grid sm:grid-cols-2 gap-2.5">
-                  {result.sources.map((src, idx) => (
+                  {sources.map((src, idx) => (
                     <a
-                      key={src.url}
+                      key={src.url || idx}
                       href={src.url}
                       target="_blank"
                       rel="noopener noreferrer"
@@ -401,7 +405,8 @@ export function ResearchFactCheckView({
               )}
             </div>
           </div>
-        )}
+          );
+        })()}
       </div>
     </div>
   );

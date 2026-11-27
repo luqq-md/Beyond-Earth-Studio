@@ -18,6 +18,7 @@ import {
 import { motion } from 'motion/react';
 import { aiClient } from '../../services/aiClient';
 import { buildGroundedContext } from '../../services/workspaceStorage';
+import { copyTextToClipboard } from '../../utils/workspaceHelpers';
 import { RichMathText } from './LatexBlock';
 import { ToolHelpBanner } from './ToolHelpBanner';
 import type {
@@ -61,7 +62,11 @@ export function FeynmanModeView({
 
   useEffect(() => {
     return () => {
-      recRef.current?.stop();
+      try {
+        recRef.current?.stop();
+      } catch {
+        // ignore inactive speech recognition
+      }
     };
   }, []);
 
@@ -72,7 +77,11 @@ export function FeynmanModeView({
 
   const toggleVoiceDictation = () => {
     if (listening) {
-      recRef.current?.stop();
+      try {
+        recRef.current?.stop();
+      } catch {
+        // ignore inactive speech recognition
+      }
       setListening(false);
       return;
     }
@@ -89,7 +98,8 @@ export function FeynmanModeView({
     const rec = new SpeechRec() as {
       continuous: boolean;
       interimResults: boolean;
-      onresult: (ev: { results: ArrayLike<{ 0: { transcript: string } }> }) => void;
+      onresult: (ev: { results?: ArrayLike<ArrayLike<{ transcript?: string }>> }) => void;
+      onerror: () => void;
       onend: () => void;
       start: () => void;
       stop: () => void;
@@ -97,15 +107,24 @@ export function FeynmanModeView({
     rec.continuous = true;
     rec.interimResults = true;
     rec.onresult = (ev) => {
-      const text = Array.from(ev.results)
-        .map((r) => r[0].transcript)
+      const text = Array.from(ev.results || [])
+        .map((r) => r?.[0]?.transcript || '')
         .join(' ');
       setExplanation(text);
     };
+    rec.onerror = () => {
+      setListening(false);
+      setError('Microphone permission was denied or unavailable. You can type your explanation directly.');
+    };
     rec.onend = () => setListening(false);
-    rec.start();
-    recRef.current = rec;
-    setListening(true);
+    try {
+      rec.start();
+      recRef.current = rec;
+      setListening(true);
+    } catch {
+      setListening(false);
+      setError('Could not start microphone dictation. Please check browser mic permissions.');
+    }
   };
 
   const handleTeachSubmit = async (e: React.FormEvent) => {
@@ -325,7 +344,7 @@ export function FeynmanModeView({
                   What Was Crystal Clear
                 </div>
                 <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-300">
-                  {feedback.strengths.map((s, i) => (
+                  {(Array.isArray(feedback.strengths) ? feedback.strengths : []).map((s, i) => (
                     <li key={i} className="flex items-start gap-2">
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
                       <span>{s}</span>
@@ -338,7 +357,7 @@ export function FeynmanModeView({
                   Logical Gaps &amp; Jargon to Simplify
                 </div>
                 <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-300">
-                  {feedback.gaps.map((g, i) => (
+                  {(Array.isArray(feedback.gaps) ? feedback.gaps : []).map((g, i) => (
                     <li key={i} className="flex items-start gap-2">
                       <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
                       <span>{g}</span>
@@ -399,17 +418,16 @@ export function ExamSimulatorView({
   useEffect(() => {
     if (!timerActive) return;
     const id = window.setInterval(() => {
-      setSecondsLeft((s) => {
-        if (s <= 1) {
-          setTimerActive(false);
-          onNotify('Time is up! Submit your exam when ready for AI grading.');
-          return 0;
-        }
-        return s - 1;
-      });
+      setSecondsLeft((s) => Math.max(0, s - 1));
     }, 1000);
     return () => clearInterval(id);
-  }, [timerActive, onNotify]);
+  }, [timerActive]);
+
+  useEffect(() => {
+    if (!timerActive || secondsLeft > 0) return;
+    setTimerActive(false);
+    onNotify('Time is up! Submit your exam when ready for AI grading.');
+  }, [timerActive, secondsLeft, onNotify]);
 
   const handleStartExam = async () => {
     if (!selectedSubject) return;
@@ -572,12 +590,14 @@ export function ExamSimulatorView({
                 {exam.title}
               </h2>
               <span className="font-mono-tabular text-xs text-slate-500">
-                {exam.questions.length} questions · {exam.totalPoints} points total
+                {(Array.isArray(exam.questions) ? exam.questions : []).length} questions · {exam.totalPoints} points total
               </span>
             </div>
 
-            {exam.questions.map((q, idx) => {
-              const gradedItem = result?.items.find((i) => i.questionId === q.id);
+            {(Array.isArray(exam.questions) ? exam.questions : []).map((q, idx) => {
+              const gradedItem = (Array.isArray(result?.items) ? result.items : []).find(
+                (i) => i.questionId === q.id,
+              );
               return (
                 <div
                   key={q.id}
@@ -878,7 +898,7 @@ export function RubricCheckerView() {
               </div>
             </div>
 
-            {result.missingCriteria.length > 0 && (
+            {Array.isArray(result.missingCriteria) && result.missingCriteria.length > 0 && (
               <div className="rounded-2xl p-4 bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/60 space-y-1.5">
                 <div className="text-xs font-semibold text-amber-800 dark:text-amber-300">
                   Missing Rubric Criteria
@@ -891,7 +911,7 @@ export function RubricCheckerView() {
               </div>
             )}
 
-            {result.weakArguments.length > 0 && (
+            {Array.isArray(result.weakArguments) && result.weakArguments.length > 0 && (
               <div className="space-y-2.5">
                 <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                   Weak Arguments &amp; Suggested Revisions
@@ -913,7 +933,7 @@ export function RubricCheckerView() {
               </div>
             )}
 
-            {result.formattedCitations.length > 0 && (
+            {Array.isArray(result.formattedCitations) && result.formattedCitations.length > 0 && (
               <div className="rounded-2xl p-4 bg-[#F6F8FB] dark:bg-[#131A26] border border-[#DCE3EC] dark:border-[#222C3E] space-y-2">
                 <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                   Formatted {citationStyle} Citations
@@ -927,10 +947,11 @@ export function RubricCheckerView() {
                     <button
                       type="button"
                       onClick={() => {
-                        void navigator.clipboard.writeText(cit);
+                        void copyTextToClipboard(cit);
                         setCopiedIdx(i);
-                        setTimeout(() => setCopiedIdx(null), 1600);
+                        window.setTimeout(() => setCopiedIdx(null), 1600);
                       }}
+                      aria-label={`Copy citation ${i + 1}`}
                       className="text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
                     >
                       {copiedIdx === i ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}

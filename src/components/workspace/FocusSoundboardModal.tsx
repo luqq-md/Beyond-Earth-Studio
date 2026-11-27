@@ -32,7 +32,7 @@ import {
   exportNoteToMarkdown,
 } from '../../services/workspaceStorage';
 import type { Flashcard, Note } from '../../types/workspace';
-import { formatTimerClock } from '../../utils/workspaceHelpers';
+import { copyTextToClipboard, formatTimerClock } from '../../utils/workspaceHelpers';
 
 export interface FocusTimerSnapshot {
   running: boolean;
@@ -95,21 +95,22 @@ export function FocusSoundboardModal({
   useEffect(() => {
     if (!running) return;
     const id = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          if (phase === 'focus') {
-            onPomodoroComplete(preset === '25-5' ? 25 : 50);
-            setPhase('break');
-            return (preset === '25-5' ? 5 : 10) * 60;
-          }
-          setPhase('focus');
-          return (preset === '25-5' ? 25 : 50) * 60;
-        }
-        return prev - 1;
-      });
+      setSecondsLeft((prev) => Math.max(0, prev - 1));
     }, 1000);
     return () => clearInterval(id);
-  }, [running, phase, preset, onPomodoroComplete]);
+  }, [running]);
+
+  useEffect(() => {
+    if (!running || secondsLeft > 0) return;
+    if (phase === 'focus') {
+      onPomodoroComplete(preset === '25-5' ? 25 : 50);
+      setPhase('break');
+      setSecondsLeft((preset === '25-5' ? 5 : 10) * 60);
+    } else {
+      setPhase('focus');
+      setSecondsLeft((preset === '25-5' ? 25 : 50) * 60);
+    }
+  }, [running, secondsLeft, phase, preset, onPomodoroComplete]);
 
   const switchPreset = (p: '25-5' | '50-10') => {
     haptics.soft();
@@ -271,60 +272,105 @@ export function FocusSoundboardModal({
         </div>
 
         {/* Curated Study Environment Atmosphere Picker */}
-        {onChangeAtmosphere && (
-          <div className="pt-4 border-t border-[#E6ECF4] dark:border-[#1E2738] space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
-                <Sparkles className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B]" />
-                <span>Study Environment</span>
-              </span>
-              <span className="text-[11px] text-slate-400">Ambient backdrop</span>
-            </div>
+        {onChangeAtmosphere && (() => {
+          const activeEnv =
+            STUDY_ATMOSPHERES.find((item) => item.id === atmosphere) || STUDY_ATMOSPHERES[1];
+          const pairTrack = activeEnv.recommendedSound.track;
+          const isPairedActive = pairTrack ? volumes[pairTrack] > 0 : Object.values(volumes).every((v) => v === 0);
 
-            <div className="grid grid-cols-2 gap-2">
-              {STUDY_ATMOSPHERES.map((presetItem) => {
-                const active = atmosphere === presetItem.id;
-                return (
-                  <button
-                    key={presetItem.id}
-                    type="button"
-                    onClick={() => {
-                      haptics.toggle();
-                      onChangeAtmosphere(presetItem.id);
-                    }}
-                    className={`group text-left p-2.5 rounded-xl border transition-all active:scale-[0.98] cursor-pointer ${
-                      active
-                        ? 'border-[#3F9E14] dark:border-[#80FF3B] bg-[#F2FBF0] dark:bg-[#122416]'
-                        : 'border-[#DCE3EC] dark:border-[#222C3E] bg-[#FAFBFD] dark:bg-[#0D131C] hover:border-slate-300 dark:hover:border-slate-600'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 mb-1">
-                      <span
-                        aria-hidden="true"
-                        className="w-5 h-5 rounded-md border border-black/10 dark:border-white/15 shrink-0 block dark:hidden"
-                        style={{ background: presetItem.swatchLight }}
-                      />
-                      <span
-                        aria-hidden="true"
-                        className="w-5 h-5 rounded-md border border-white/15 shrink-0 hidden dark:block"
-                        style={{ background: presetItem.swatchDark }}
-                      />
-                      {active && (
-                        <Check className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B] shrink-0" />
-                      )}
-                    </div>
-                    <div className="text-xs font-semibold text-slate-900 dark:text-white leading-tight">
-                      {presetItem.name}
-                    </div>
-                    <div className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5 line-clamp-1">
-                      {presetItem.subtitle}
-                    </div>
-                  </button>
-                );
-              })}
+          const handlePairRecommendedSound = () => {
+            haptics.soft();
+            ambientAudio.stopAll();
+            const nextVolumes: Record<AmbientTrackId, number> = {
+              rain: 0,
+              lofi: 0,
+              coffee: 0,
+              white: 0,
+            };
+            if (pairTrack) {
+              nextVolumes[pairTrack] = 35;
+              ambientAudio.setTrackVolume(pairTrack, 0.35);
+            }
+            setVolumes(nextVolumes);
+          };
+
+          return (
+            <div className="pt-4 border-t border-[#E6ECF4] dark:border-[#1E2738] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  <Sparkles className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B]" />
+                  <span>Study Environment</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={handlePairRecommendedSound}
+                  className={`inline-flex items-center gap-1 text-[11px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] rounded px-1.5 py-0.5 ${
+                    isPairedActive && pairTrack
+                      ? 'text-[#2E7D10] dark:text-[#80FF3B]'
+                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                  }`}
+                >
+                  <Volume2 className="w-3 h-3 shrink-0" />
+                  <span>
+                    {pairTrack
+                      ? isPairedActive
+                        ? `Playing: ${activeEnv.recommendedSound.label}`
+                        : `Pair: ${activeEnv.recommendedSound.label}`
+                      : 'Quiet Room'}
+                  </span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                {STUDY_ATMOSPHERES.map((presetItem) => {
+                  const active = atmosphere === presetItem.id;
+                  return (
+                    <button
+                      key={presetItem.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        haptics.toggle();
+                        onChangeAtmosphere(presetItem.id);
+                      }}
+                      className={`group text-left p-2 rounded-xl border transition-all duration-150 active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+                        active
+                          ? 'border-[#3F9E14] dark:border-[#80FF3B] bg-[#F2FBF0] dark:bg-[#122416] shadow-xs'
+                          : 'border-[#DCE3EC] dark:border-[#222C3E] bg-[#FAFBFD] dark:bg-[#0D131C] hover:border-slate-300 dark:hover:border-slate-600'
+                      }`}
+                    >
+                      <div className="relative h-7 w-full rounded-lg overflow-hidden mb-2 border border-black/10 dark:border-white/15">
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-0 block dark:hidden"
+                          style={{ background: presetItem.swatchLight }}
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-0 hidden dark:block"
+                          style={{ background: presetItem.swatchDark }}
+                        />
+                        {active && (
+                          <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-white/95 dark:bg-zinc-950/90 flex items-center justify-center shadow-2xs">
+                            <Check className="w-2.5 h-2.5 text-[#3F9E14] dark:text-[#80FF3B] be-check-pop" />
+                          </span>
+                        )}
+                      </div>
+                      <div className="px-0.5">
+                        <div className="text-xs font-semibold text-slate-900 dark:text-white leading-tight">
+                          {presetItem.name}
+                        </div>
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5 line-clamp-1">
+                          {presetItem.subtitle}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Tactile Haptic Feedback Preference */}
         {onToggleHaptics && (
@@ -389,9 +435,9 @@ export function ExportShareModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
-  if (!open || !activeNote) return null;
+  if (!open) return null;
 
-  const displayTitle = activeNote.title.trim() || 'Untitled Note';
+  const displayTitle = activeNote ? activeNote.title.trim() || 'Untitled Note' : 'No Note Selected';
   const safeFileSlug =
     displayTitle
       .toLowerCase()
@@ -404,28 +450,37 @@ export function ExportShareModal({
     const a = document.createElement('a');
     a.href = url;
     a.download = filename;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleCopyShareBundle = async () => {
+    if (!activeNote) return;
     const noteCards = subjectFlashcards.filter((c) => c.noteId === activeNote.id);
     const encoded = encodeSharedBundle(activeNote, noteCards);
     const shareUrl = `${window.location.origin}/workspace#share=${encoded}`;
-    await navigator.clipboard.writeText(shareUrl).catch(() => {});
+    await copyTextToClipboard(shareUrl);
     setCopied(true);
-    setTimeout(() => setCopied(false), 2400);
+    window.setTimeout(() => setCopied(false), 2400);
   };
 
   return (
-    <div
+    <motion.div
       role="dialog"
       aria-modal="true"
       aria-label="Export and Share"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.14 }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-[2px]"
       onClick={onClose}
     >
-      <div
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95, y: 10 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ type: 'spring', stiffness: 480, damping: 34 }}
         className="w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-2xl bg-white dark:bg-[#111722] border border-[#DCE3EC] dark:border-[#222C3E] p-5 sm:p-6 shadow-2xl space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
@@ -437,108 +492,120 @@ export function ExportShareModal({
             type="button"
             onClick={onClose}
             aria-label="Close export modal"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white active:scale-90 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Exporting <span className="font-medium text-slate-800 dark:text-slate-200">{displayTitle}</span> and{' '}
-          <span className="font-mono-tabular">{subjectFlashcards.length}</span> subject flashcards.
+          {activeNote ? (
+            <>
+              Exporting <span className="font-medium text-slate-800 dark:text-slate-200">{displayTitle}</span> and{' '}
+              <span className="font-mono-tabular">{subjectFlashcards.length}</span> subject flashcards.
+            </>
+          ) : (
+            'Create or open a note to export PDF, Markdown, or a shareable link—or import a shared link below.'
+          )}
         </p>
 
         <div className="space-y-2">
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              setTimeout(() => window.print(), 120);
-            }}
-            className="w-full flex items-center justify-between px-4 py-3 rounded-xl border border-[#DCE3EC] dark:border-[#222C3E] hover:bg-slate-50 dark:hover:bg-[#182030] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 text-left">
-              <Printer className="w-4 h-4 text-[#3F9E14] dark:text-[#80FF3B]" />
-              <span>
-                <span className="block text-sm font-medium text-slate-900 dark:text-white">
-                  Clean Printable PDF
+          {activeNote && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  setTimeout(() => window.print(), 120);
+                }}
+                className="w-full flex items-center justify-between px-4 py-3 rounded-xl border border-[#DCE3EC] dark:border-[#222C3E] hover:bg-slate-50 dark:hover:bg-[#182030] active:scale-[0.985] transition-all cursor-pointer"
+              >
+                <span className="flex items-center gap-3 text-left">
+                  <Printer className="w-4 h-4 text-[#3F9E14] dark:text-[#80FF3B]" />
+                  <span>
+                    <span className="block text-sm font-medium text-slate-900 dark:text-white">
+                      Clean Printable PDF
+                    </span>
+                    <span className="block text-xs text-slate-500">
+                      Formatted print sheet with rendered LaTeX equations
+                    </span>
+                  </span>
                 </span>
-                <span className="block text-xs text-slate-500">
-                  Formatted print sheet with rendered LaTeX equations
-                </span>
-              </span>
-            </span>
-          </button>
+              </button>
 
-          <button
-            type="button"
-            onClick={() =>
-              downloadFile(
-                exportNoteToMarkdown(activeNote),
-                `${safeFileSlug}.md`,
-                'text/markdown;charset=utf-8',
-              )
-            }
-            className="w-full flex items-center justify-between px-4 py-3 rounded-xl border border-[#DCE3EC] dark:border-[#222C3E] hover:bg-slate-50 dark:hover:bg-[#182030] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 text-left">
-              <FileDown className="w-4 h-4 text-[#3F9E14] dark:text-[#80FF3B]" />
-              <span>
-                <span className="block text-sm font-medium text-slate-900 dark:text-white">
-                  Markdown (.md)
+              <button
+                type="button"
+                onClick={() =>
+                  downloadFile(
+                    exportNoteToMarkdown(activeNote),
+                    `${safeFileSlug}.md`,
+                    'text/markdown;charset=utf-8',
+                  )
+                }
+                className="w-full flex items-center justify-between px-4 py-3 rounded-xl border border-[#DCE3EC] dark:border-[#222C3E] hover:bg-slate-50 dark:hover:bg-[#182030] active:scale-[0.985] transition-all cursor-pointer"
+              >
+                <span className="flex items-center gap-3 text-left">
+                  <FileDown className="w-4 h-4 text-[#3F9E14] dark:text-[#80FF3B]" />
+                  <span>
+                    <span className="block text-sm font-medium text-slate-900 dark:text-white">
+                      Markdown (.md)
+                    </span>
+                    <span className="block text-xs text-slate-500">
+                      Preserves headings, tables, code fences, and math
+                    </span>
+                  </span>
                 </span>
-                <span className="block text-xs text-slate-500">
-                  Preserves headings, tables, code fences, and math
-                </span>
-              </span>
-            </span>
-          </button>
+              </button>
 
-          <button
-            type="button"
-            onClick={() =>
-              downloadFile(
-                exportFlashcardsToAnkiCsv(subjectFlashcards),
-                'study-flashcards-anki.csv',
-                'text/csv;charset=utf-8',
-              )
-            }
-            className="w-full flex items-center justify-between px-4 py-3 rounded-xl border border-[#DCE3EC] dark:border-[#222C3E] hover:bg-slate-50 dark:hover:bg-[#182030] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 text-left">
-              <Download className="w-4 h-4 text-[#3F9E14] dark:text-[#80FF3B]" />
-              <span>
-                <span className="block text-sm font-medium text-slate-900 dark:text-white">
-                  Anki-Compatible CSV
+              <button
+                type="button"
+                onClick={() => void handleCopyShareBundle()}
+                className="w-full flex items-center justify-between px-4 py-3 rounded-xl border border-[#DCE3EC] dark:border-[#222C3E] hover:bg-slate-50 dark:hover:bg-[#182030] active:scale-[0.985] transition-all cursor-pointer"
+              >
+                <span className="flex items-center gap-3 text-left">
+                  {copied ? (
+                    <Check className="w-4 h-4 text-[#3F9E14] dark:text-[#80FF3B] be-check-pop" />
+                  ) : (
+                    <Share2 className="w-4 h-4 text-[#3F9E14] dark:text-[#80FF3B]" />
+                  )}
+                  <span>
+                    <span className="block text-sm font-medium text-slate-900 dark:text-white">
+                      {copied ? 'Share Link Copied to Clipboard' : 'Copy Read-Only Study Group Link'}
+                    </span>
+                    <span className="block text-xs text-slate-500">
+                      Self-contained shareable snapshot of this note &amp; cards
+                    </span>
+                  </span>
                 </span>
-                <span className="block text-xs text-slate-500">
-                  Front, Back, and Subtopic tags ready for Anki import
-                </span>
-              </span>
-            </span>
-          </button>
+              </button>
+            </>
+          )}
 
-          <button
-            type="button"
-            onClick={() => void handleCopyShareBundle()}
-            className="w-full flex items-center justify-between px-4 py-3 rounded-xl border border-[#DCE3EC] dark:border-[#222C3E] hover:bg-slate-50 dark:hover:bg-[#182030] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 text-left">
-              {copied ? (
-                <Check className="w-4 h-4 text-[#3F9E14] dark:text-[#80FF3B]" />
-              ) : (
-                <Share2 className="w-4 h-4 text-[#3F9E14] dark:text-[#80FF3B]" />
-              )}
-              <span>
-                <span className="block text-sm font-medium text-slate-900 dark:text-white">
-                  {copied ? 'Share Link Copied to Clipboard' : 'Copy Read-Only Study Group Link'}
-                </span>
-                <span className="block text-xs text-slate-500">
-                  Self-contained shareable snapshot of this note &amp; cards
+          {subjectFlashcards.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                downloadFile(
+                  exportFlashcardsToAnkiCsv(subjectFlashcards),
+                  'study-flashcards-anki.csv',
+                  'text/csv;charset=utf-8',
+                )
+              }
+              className="w-full flex items-center justify-between px-4 py-3 rounded-xl border border-[#DCE3EC] dark:border-[#222C3E] hover:bg-slate-50 dark:hover:bg-[#182030] active:scale-[0.985] transition-all cursor-pointer"
+            >
+              <span className="flex items-center gap-3 text-left">
+                <Download className="w-4 h-4 text-[#3F9E14] dark:text-[#80FF3B]" />
+                <span>
+                  <span className="block text-sm font-medium text-slate-900 dark:text-white">
+                    Anki-Compatible CSV
+                  </span>
+                  <span className="block text-xs text-slate-500">
+                    Front, Back, and Subtopic tags ready for Anki import
+                  </span>
                 </span>
               </span>
-            </span>
-          </button>
+            </button>
+          )}
 
           {onOpenShareImport && (
             <button
@@ -547,7 +614,7 @@ export function ExportShareModal({
                 onClose();
                 onOpenShareImport();
               }}
-              className="w-full flex items-center justify-between px-4 py-3 rounded-xl border border-[#DCE3EC] dark:border-[#222C3E] hover:bg-slate-50 dark:hover:bg-[#182030] transition-colors cursor-pointer"
+              className="w-full flex items-center justify-between px-4 py-3 rounded-xl border border-[#DCE3EC] dark:border-[#222C3E] hover:bg-slate-50 dark:hover:bg-[#182030] active:scale-[0.985] transition-all cursor-pointer"
             >
               <span className="flex items-center gap-3 text-left">
                 <Link2 className="w-4 h-4 text-[#3F9E14] dark:text-[#80FF3B]" />
@@ -563,7 +630,7 @@ export function ExportShareModal({
             </button>
           )}
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }

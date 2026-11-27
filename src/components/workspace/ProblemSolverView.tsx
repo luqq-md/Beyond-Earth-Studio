@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookmarkPlus,
@@ -55,6 +55,7 @@ export function ProblemSolverView({
 }: ProblemSolverViewProps) {
   const [problemText, setProblemText] = useState('');
   const [subjectHint, setSubjectHint] = useState(activeSubjectName || 'Math & Science');
+  const subjectEditedRef = useRef(false);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [imagePayload, setImagePayload] = useState<{ base64: string; mimeType: string } | null>(
     null,
@@ -67,9 +68,21 @@ export function ProblemSolverView({
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  useEffect(() => {
+    if (activeSubjectName && !subjectEditedRef.current) {
+      setSubjectHint(activeSubjectName);
+    }
+  }, [activeSubjectName]);
+
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setError('Image is larger than 10 MB. Please choose a smaller photo.');
+      e.target.value = '';
+      return;
+    }
+    setError(null);
     const reader = new FileReader();
     reader.onload = () => {
       const dataUrl = String(reader.result || '');
@@ -81,6 +94,9 @@ export function ProblemSolverView({
           mimeType: file.type || 'image/png',
         });
       }
+    };
+    reader.onerror = () => {
+      setError('Could not read the selected photo. Please try another image.');
     };
     reader.readAsDataURL(file);
     e.target.value = '';
@@ -118,16 +134,22 @@ export function ProblemSolverView({
   const handleSaveToNotes = () => {
     if (!result) return;
     const ts = Date.now();
+    const keyConcepts = Array.isArray(result.keyConcepts) ? result.keyConcepts : [];
+    const steps = Array.isArray(result.steps) ? result.steps : [];
     const blocks: NoteBlock[] = [
       { id: `b-${ts}-0`, type: 'heading', content: `Worked Example: ${result.problemTitle}` },
-      {
-        id: `b-${ts}-1`,
-        type: 'callout',
-        calloutTone: 'info',
-        content: `Key Concepts: ${result.keyConcepts.join(', ')}`,
-      },
+      ...(keyConcepts.length
+        ? [
+            {
+              id: `b-${ts}-1`,
+              type: 'callout' as const,
+              calloutTone: 'info' as const,
+              content: `Key Concepts: ${keyConcepts.join(', ')}`,
+            },
+          ]
+        : []),
     ];
-    result.steps.forEach((step, idx) => {
+    steps.forEach((step, idx) => {
       blocks.push({
         id: `b-${ts}-s-${idx}`,
         type: 'paragraph',
@@ -151,10 +173,13 @@ export function ProblemSolverView({
     onNotify('Saved worked solution to your notes!');
   };
 
+  const resultSteps = Array.isArray(result?.steps) ? result.steps : [];
+  const resultConcepts = Array.isArray(result?.keyConcepts) ? result.keyConcepts : [];
+  const resultMistakes = Array.isArray(result?.commonMistakes) ? result.commonMistakes : [];
   const visibleSteps = result
     ? mode === 'full'
-      ? result.steps
-      : result.steps.slice(0, revealedCount)
+      ? resultSteps
+      : resultSteps.slice(0, revealedCount)
     : [];
 
   return (
@@ -247,7 +272,10 @@ export function ProblemSolverView({
             </label>
             <input
               value={subjectHint}
-              onChange={(e) => setSubjectHint(e.target.value)}
+              onChange={(e) => {
+                subjectEditedRef.current = true;
+                setSubjectHint(e.target.value);
+              }}
               aria-label="Subject hint"
               placeholder="Subject (e.g. Calculus)"
               className="px-2.5 py-1 rounded-md bg-white dark:bg-[#0D131D] border border-[#DCE3EC] dark:border-[#243044] text-xs text-slate-700 dark:text-slate-200 w-full sm:w-64 focus:outline-none focus:border-[#3F9E14] dark:focus:border-[#80FF3B]"
@@ -330,7 +358,7 @@ export function ProblemSolverView({
             <div className="flex flex-wrap items-start justify-between gap-3 p-4 rounded-xl bg-[#F6F8FB] dark:bg-[#131A26] border border-[#DCE3EC] dark:border-[#222C3E]">
               <div className="space-y-1">
                 <div className="text-xs text-slate-500 dark:text-slate-400">
-                  {result.subjectArea} · {result.difficulty} · {result.keyConcepts.join(' · ')}
+                  {[result.subjectArea, result.difficulty, ...resultConcepts].filter(Boolean).join(' · ')}
                 </div>
                 <h2 className="text-base font-bold text-slate-900 dark:text-white">
                   <RichMathText text={result.problemTitle} />
@@ -402,14 +430,14 @@ export function ProblemSolverView({
             </div>
 
             {/* Step Progression Controls in Guided Mode */}
-            {mode === 'guided' && revealedCount < result.steps.length && (
+            {mode === 'guided' && revealedCount < resultSteps.length && (
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setRevealedCount((c) => Math.min(result.steps.length, c + 1))}
+                  onClick={() => setRevealedCount((c) => Math.min(resultSteps.length, c + 1))}
                   className="px-4 py-2 rounded-lg bg-[#3F9E14] dark:bg-[#80FF3B] text-white dark:text-zinc-950 text-xs font-semibold cursor-pointer"
                 >
-                  Unlock Step {revealedCount + 1} of {result.steps.length}
+                  Unlock Step {revealedCount + 1} of {resultSteps.length}
                 </button>
                 <button
                   type="button"
@@ -422,7 +450,7 @@ export function ProblemSolverView({
             )}
 
             {/* Final Answer + Common Mistakes (shown once all steps are visible or in Full mode) */}
-            {(mode === 'full' || revealedCount >= result.steps.length) && (
+            {(mode === 'full' || revealedCount >= resultSteps.length) && (
               <div className="grid md:grid-cols-2 gap-4">
                 <div className="p-4 rounded-xl bg-[#F4F9F1] dark:bg-[#121D15] border border-[#CBE7BD] dark:border-[#244029] space-y-1.5">
                   <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2E7D10] dark:text-[#80FF3B]">
@@ -434,23 +462,25 @@ export function ProblemSolverView({
                   </div>
                 </div>
 
-                <div className="p-4 rounded-xl bg-[#F8FAFC] dark:bg-[#131A26] border border-[#DCE3EC] dark:border-[#222C3E] space-y-1.5">
-                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400">
-                    <AlertTriangle className="w-4 h-4" />
-                    <span>Common Mistakes to Avoid</span>
+                {resultMistakes.length > 0 && (
+                  <div className="p-4 rounded-xl bg-[#F8FAFC] dark:bg-[#131A26] border border-[#DCE3EC] dark:border-[#222C3E] space-y-1.5">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400">
+                      <AlertTriangle className="w-4 h-4" />
+                      <span>Common Mistakes to Avoid</span>
+                    </div>
+                    <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-300 list-disc list-inside">
+                      {resultMistakes.map((mistake, idx) => (
+                        <li key={idx}>
+                          <RichMathText text={mistake} />
+                        </li>
+                      ))}
+                    </ul>
                   </div>
-                  <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-300 list-disc list-inside">
-                    {result.commonMistakes.map((mistake, idx) => (
-                      <li key={idx}>
-                        <RichMathText text={mistake} />
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+                )}
               </div>
             )}
 
-            {mode === 'guided' && revealedCount >= result.steps.length && (
+            {mode === 'guided' && revealedCount >= resultSteps.length && resultSteps.length > 1 && (
               <button
                 type="button"
                 onClick={() => {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { motion } from 'motion/react';
 import { BookOpen, Download, Layers, Link2, X } from 'lucide-react';
 import { decodeSharedBundle, SharedStudyBundle } from '../../services/workspaceStorage';
 import { LatexBlock, RichMathText } from './LatexBlock';
@@ -31,7 +32,12 @@ export function SharedBundleModal({
   }, [defaultSubjectId]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setManualBundle(null);
+      setPastedLink('');
+      setDecodeError(null);
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -59,15 +65,21 @@ export function SharedBundleModal({
   };
 
   return (
-    <div
+    <motion.div
       role="dialog"
       aria-modal="true"
       aria-label="Shared Study-Group Bundle"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.14 }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[2px]"
       onClick={onClose}
     >
-      <div
-        className="w-full max-w-2xl max-h-[86vh] flex flex-col rounded-2xl bg-white dark:bg-[#111722] border border-[#DCE3EC] dark:border-[#222C3E] shadow-2xl overflow-hidden"
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95, y: 10 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ type: 'spring', stiffness: 480, damping: 34 }}
+        className="w-full max-w-2xl max-h-[86dvh] flex flex-col rounded-2xl bg-white dark:bg-[#111722] border border-[#DCE3EC] dark:border-[#222C3E] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -241,7 +253,7 @@ export function SharedBundleModal({
             </div>
           </div>
         )}
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }

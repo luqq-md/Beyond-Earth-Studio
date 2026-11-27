@@ -187,13 +187,19 @@ export function WeakSpotsPlannerView({
     }
   };
 
-  const totalAiTasks = aiPlan ? aiPlan.days.reduce((sum, d) => sum + d.tasks.length, 0) : 0;
-  const doneAiTasks = aiPlan
-    ? aiPlan.days.reduce(
-        (sum, d) => sum + d.tasks.filter((t) => Boolean(completedTasks[t.id])).length,
-        0,
-      )
-    : 0;
+  const aiPlanDays = Array.isArray(aiPlan?.days) ? aiPlan.days : [];
+  const totalAiTasks = aiPlanDays.reduce(
+    (sum, d) => sum + (Array.isArray(d.tasks) ? d.tasks.length : 0),
+    0,
+  );
+  const doneAiTasks = aiPlanDays.reduce(
+    (sum, d) =>
+      sum +
+      (Array.isArray(d.tasks)
+        ? d.tasks.filter((t) => Boolean(completedTasks[t.id])).length
+        : 0),
+    0,
+  );
 
   return (
     <div className="flex-1 overflow-y-auto px-5 sm:px-9 py-6 bg-white dark:bg-[#0E141E]">
@@ -374,7 +380,7 @@ export function WeakSpotsPlannerView({
             </div>
 
             <div className="grid md:grid-cols-2 gap-3">
-              {aiPlan.days.map((day) => (
+              {aiPlanDays.map((day) => (
                 <div
                   key={day.dayNumber}
                   className="rounded-xl p-4 bg-white dark:bg-[#131A26] border border-[#DCE3EC] dark:border-[#222C3E] space-y-2.5"
@@ -389,7 +395,7 @@ export function WeakSpotsPlannerView({
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-300">{day.goal}</p>
                   <div className="space-y-1.5 pt-1">
-                    {day.tasks.map((task) => {
+                    {(Array.isArray(day.tasks) ? day.tasks : []).map((task) => {
                       const isDone = Boolean(completedTasks[task.id]);
                       return (
                         <button
@@ -574,7 +580,10 @@ export function WeakSpotsPlannerView({
                   Acronym: {mnemonicResult.acronym}
                 </div>
                 <ul className="text-xs text-slate-700 dark:text-slate-200 space-y-0.5">
-                  {mnemonicResult.acronymBreakdown.map((b, i) => (
+                  {(Array.isArray(mnemonicResult.acronymBreakdown)
+                    ? mnemonicResult.acronymBreakdown
+                    : []
+                  ).map((b, i) => (
                     <li key={i}>{b}</li>
                   ))}
                 </ul>

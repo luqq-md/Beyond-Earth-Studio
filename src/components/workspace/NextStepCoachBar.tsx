@@ -78,14 +78,17 @@ export const NextStepCoachBar = memo(function NextStepCoachBar({
 
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           {steps.map((step, idx) => (
-            <button
+            <motion.button
               key={step.id}
               type="button"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.16, delay: idx * 0.03, ease: [0.16, 1, 0.3, 1] }}
               onClick={() => {
                 step.onAction();
                 onClose();
               }}
-              className={`group text-left rounded-xl border p-3 transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+              className={`group text-left rounded-xl border p-3 transition-all duration-150 active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
                 step.done
                   ? 'border-[#CBE4C1] dark:border-[#233E25] bg-white/80 dark:bg-[#121D28]'
                   : 'border-[#DCE3EC] dark:border-[#222C3E] bg-white dark:bg-[#131B29] hover:border-[#3F9E14] dark:hover:border-[#80FF3B]'
@@ -96,7 +99,7 @@ export const NextStepCoachBar = memo(function NextStepCoachBar({
                   Step {idx + 1}
                 </span>
                 {step.done ? (
-                  <CheckCircle2 className="w-4 h-4 text-[#3F9E14] dark:text-[#80FF3B] shrink-0" />
+                  <CheckCircle2 className="w-4 h-4 text-[#3F9E14] dark:text-[#80FF3B] shrink-0 be-check-pop" />
                 ) : (
                   <Circle className="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0" />
                 )}
@@ -111,7 +114,7 @@ export const NextStepCoachBar = memo(function NextStepCoachBar({
                 <span>{step.actionLabel}</span>
                 <ArrowRight className="w-3 h-3" />
               </div>
-            </button>
+            </motion.button>
           ))}
         </div>
       </div>

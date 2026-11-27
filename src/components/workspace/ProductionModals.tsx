@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   X,
   Keyboard,
@@ -56,14 +57,20 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
   if (!open) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4"
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.14 }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 backdrop-blur-[2px] p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label="Keyboard Shortcuts"
     >
-      <div
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95, y: 10 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ type: 'spring', stiffness: 480, damping: 34 }}
         className="w-full max-w-lg max-h-[90dvh] flex flex-col rounded-xl border border-[#DCE3EC] dark:border-[#222C3E] bg-white dark:bg-[#111827] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
@@ -124,8 +131,8 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
             Done
           </button>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };
 
@@ -163,14 +170,20 @@ export const TrashBinModal: React.FC<TrashBinModalProps> = ({
   if (!open) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4"
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.14 }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 backdrop-blur-[2px] p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label="Trash Bin"
     >
-      <div
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95, y: 10 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ type: 'spring', stiffness: 480, damping: 34 }}
         className="w-full max-w-xl max-h-[90dvh] flex flex-col rounded-xl border border-[#DCE3EC] dark:border-[#222C3E] bg-white dark:bg-[#111827] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
@@ -209,18 +222,23 @@ export const TrashBinModal: React.FC<TrashBinModalProps> = ({
             </div>
           ) : (
             <div className="space-y-2.5">
-              {trashedNotes.map((entry) => {
-                const deletedDate = new Date(entry.deletedAt).toLocaleString(undefined, {
-                  month: 'short',
-                  day: 'numeric',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                });
-                return (
-                  <div
-                    key={entry.note.id}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B1220] px-3.5 py-3"
-                  >
+              <AnimatePresence initial={false}>
+                {trashedNotes.map((entry) => {
+                  const deletedDate = new Date(entry.deletedAt).toLocaleString(undefined, {
+                    month: 'short',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  });
+                  return (
+                    <motion.div
+                      key={entry.note.id}
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, x: -16, scale: 0.96 }}
+                      transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+                      className="flex items-center justify-between gap-3 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B1220] px-3.5 py-3"
+                    >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <FileText className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B] shrink-0" />
@@ -260,9 +278,10 @@ export const TrashBinModal: React.FC<TrashBinModalProps> = ({
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                  </div>
-                );
-              })}
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
             </div>
           )}
         </div>
@@ -316,7 +335,7 @@ export const TrashBinModal: React.FC<TrashBinModalProps> = ({
             Close
           </button>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };

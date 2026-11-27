@@ -639,7 +639,13 @@ export const AIStudyStudio = memo(function AIStudyStudio({
   }, [quizSubmitted, quizQuestions, quizAnswers]);
 
   return (
-    <aside className="no-print w-[356px] max-w-[92vw] shrink-0 h-full flex flex-col bg-[#FAFBFD]/90 dark:bg-[#0D131C]/90 border-l border-[#DCE3EC] dark:border-[#1E2738] overflow-hidden overscroll-contain">
+    <aside
+      className={`no-print w-[356px] max-w-[92vw] shrink-0 h-full flex flex-col border-l border-[#DCE3EC] dark:border-[#1E2738] overflow-hidden overscroll-contain ${
+        isDrawer
+          ? 'bg-[var(--be-env-studio-drawer)]'
+          : 'bg-[var(--be-env-studio)]'
+      }`}
+    >
       {/* Compact Top Panel Header + Grounding Scope */}
       <div className="px-3 py-2 border-b border-[#DCE3EC] dark:border-[#1E2738] space-y-2 shrink-0">
         <div className="flex items-center justify-between gap-2 min-w-0">
@@ -680,7 +686,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                   >
                     {active && (
                       <motion.span
-                        layoutId="ai-scope-pill"
+                        layoutId={isDrawer ? 'ai-scope-pill-drawer' : 'ai-scope-pill-desktop'}
                         transition={{ type: 'spring', stiffness: 500, damping: 38 }}
                         className="absolute inset-0 rounded-md bg-white dark:bg-[#1F2B3F] shadow-2xs"
                       />
@@ -724,7 +730,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
               >
                 {active && (
                   <motion.span
-                    layoutId="ai-studio-active-tab"
+                    layoutId={isDrawer ? 'ai-studio-active-tab-drawer' : 'ai-studio-active-tab-desktop'}
                     transition={{ type: 'spring', stiffness: 480, damping: 36 }}
                     className="absolute inset-0 rounded-lg bg-slate-900 dark:bg-[#80FF3B] shadow-xs"
                   />
@@ -738,7 +744,13 @@ export const AIStudyStudio = memo(function AIStudyStudio({
       </div>
 
       {/* Tab Body */}
-      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+      <motion.div
+        key={tab}
+        initial={{ opacity: 0, y: 5 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+        className="flex-1 min-h-0 flex flex-col overflow-hidden"
+      >
         {/* ================= 1. STREAMING CHAT + SOCRATIC TUTOR + LIVE WEB ================= */}
         {tab === 'chat' && (
           <div className="flex-1 min-h-0 flex flex-col">
@@ -997,13 +1009,18 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                     <button
                       type="button"
                       onClick={() => {
-                        void navigator.clipboard.writeText(summaryMarkdown);
+                        haptics.success();
+                        void navigator.clipboard?.writeText(summaryMarkdown).catch(() => {});
                         setCopiedSummary(true);
                         setTimeout(() => setCopiedSummary(false), 1800);
                       }}
                       className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                     >
-                      {copiedSummary ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      {copiedSummary ? (
+                        <Check className="w-3 h-3 text-[#3F9E14] dark:text-[#80FF3B] be-check-pop" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
                       <span>{copiedSummary ? 'Copied' : 'Copy'}</span>
                     </button>
                     <button
@@ -1332,45 +1349,58 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                   />
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setFlipped((f) => !f)}
-                  className="w-full min-h-[190px] rounded-2xl p-4 bg-white dark:bg-[#131A26] border border-[#DCE3EC] dark:border-[#243044] hover:border-[#3F9E14] dark:hover:border-[#80FF3B] transition-colors text-left flex flex-col justify-between cursor-pointer active:scale-[0.99]"
-                >
-                  <div className="flex items-center justify-between text-[11px] text-slate-400">
-                    <span className={`font-semibold ${flipped ? 'text-[#3F9E14] dark:text-[#80FF3B]' : ''}`}>
-                      {flipped ? 'Answer' : currentCard.cardType === 'cloze' ? 'Cloze Deletion' : 'Prompt'}
-                    </span>
-                    <span className="truncate max-w-[160px]">{currentCard.subtopic}</span>
-                  </div>
+                <div className="be-card-scene">
+                  <motion.button
+                    key={currentCard.id}
+                    type="button"
+                    initial={{ opacity: 0, x: 14, scale: 0.97 }}
+                    animate={{ opacity: 1, x: 0, scale: 1 }}
+                    transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                    onClick={() => {
+                      haptics.tap();
+                      setFlipped((f) => !f);
+                    }}
+                    className={`w-full min-h-[190px] rounded-2xl p-4 bg-white dark:bg-[#131A26] border transition-colors text-left flex flex-col justify-between cursor-pointer active:scale-[0.985] shadow-2xs ${
+                      flipped
+                        ? 'border-[#3F9E14]/70 dark:border-[#80FF3B]/65'
+                        : 'border-[#DCE3EC] dark:border-[#243044] hover:border-[#3F9E14] dark:hover:border-[#80FF3B]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span className={`font-semibold transition-colors ${flipped ? 'text-[#3F9E14] dark:text-[#80FF3B]' : ''}`}>
+                        {flipped ? 'Answer' : currentCard.cardType === 'cloze' ? 'Cloze Deletion' : 'Prompt'}
+                      </span>
+                      <span className="truncate max-w-[160px]">{currentCard.subtopic}</span>
+                    </div>
 
-                  <AnimatePresence mode="wait" initial={false}>
-                    <motion.div
-                      key={`${currentCard.id}-${flipped ? 'back' : 'front'}`}
-                      initial={{ opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -6 }}
-                      transition={{ duration: 0.14, ease: 'easeOut' }}
-                      className="py-3 text-sm leading-relaxed font-medium text-slate-900 dark:text-white"
-                    >
-                      {flipped ? (
-                        <RichMathText text={currentCard.back} clozeMode="reveal" />
-                      ) : (
-                        <RichMathText
-                          text={currentCard.front}
-                          clozeMode={currentCard.cardType === 'cloze' ? 'hide' : 'plain'}
-                        />
-                      )}
-                    </motion.div>
-                  </AnimatePresence>
+                    <AnimatePresence mode="wait" initial={false}>
+                      <motion.div
+                        key={`${currentCard.id}-${flipped ? 'back' : 'front'}`}
+                        initial={{ opacity: 0, rotateX: flipped ? -36 : 36, scale: 0.97 }}
+                        animate={{ opacity: 1, rotateX: 0, scale: 1 }}
+                        exit={{ opacity: 0, rotateX: flipped ? 36 : -36, scale: 0.97 }}
+                        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                        className="py-3 text-sm leading-relaxed font-medium text-slate-900 dark:text-white"
+                      >
+                        {flipped ? (
+                          <RichMathText text={currentCard.back} clozeMode="reveal" />
+                        ) : (
+                          <RichMathText
+                            text={currentCard.front}
+                            clozeMode={currentCard.cardType === 'cloze' ? 'hide' : 'plain'}
+                          />
+                        )}
+                      </motion.div>
+                    </AnimatePresence>
 
-                  <div className="flex items-center justify-between text-[11px] text-slate-400">
-                    <span>Click or press Space to {flipped ? 'see prompt' : 'reveal'}</span>
-                    <span className="font-mono-tabular">
-                      EF {currentCard.easeFactor.toFixed(2)} · {currentCard.intervalDays}d
-                    </span>
-                  </div>
-                </button>
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span>Click or press Space to {flipped ? 'see prompt' : 'reveal'}</span>
+                      <span className="font-mono-tabular">
+                        EF {currentCard.easeFactor.toFixed(2)} · {currentCard.intervalDays}d
+                      </span>
+                    </div>
+                  </motion.button>
+                </div>
 
                 <div className="grid grid-cols-4 gap-1.5">
                   {(
@@ -1384,9 +1414,16 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                     <button
                       key={btn.id}
                       type="button"
-                      onClick={() => handleRateCard(btn.id)}
+                      onClick={() => {
+                        if (btn.id === 'good' || btn.id === 'easy') {
+                          haptics.success();
+                        } else {
+                          haptics.soft();
+                        }
+                        handleRateCard(btn.id);
+                      }}
                       title={`Rate "${btn.label}" (shortcut: ${btn.keyHint})`}
-                      className={`py-1.5 rounded-xl border bg-white dark:bg-[#131A26] text-center transition-colors cursor-pointer active:scale-[0.98] ${btn.cls}`}
+                      className={`py-1.5 rounded-xl border bg-white dark:bg-[#131A26] text-center transition-all cursor-pointer active:scale-95 ${btn.cls}`}
                     >
                       <span className="block text-xs font-semibold">{btn.label}</span>
                       <span className="block font-mono-tabular text-[10px] opacity-75">
@@ -1511,7 +1548,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                       transform={`translate(${graphPan.x}, ${graphPan.y}) scale(${graphZoom})`}
                       style={{ transformOrigin: 'center' }}
                     >
-                      {graphData.edges.map((edge, idx) => {
+                      {(graphData.edges || []).map((edge, idx) => {
                         const a = graphLayout.positions[edge.source];
                         const b = graphLayout.positions[edge.target];
                         if (!a || !b) return null;
@@ -1538,7 +1575,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                         );
                       })}
 
-                      {graphData.nodes.map((node) => {
+                      {(graphData.nodes || []).map((node) => {
                         const pos = graphLayout.positions[node.id];
                         if (!pos) return null;
                         const style = GROUP_COLORS[node.group] || GROUP_COLORS.core;
@@ -1738,7 +1775,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
             )}
           </div>
         )}
-      </div>
+      </motion.div>
     </aside>
   );
 });

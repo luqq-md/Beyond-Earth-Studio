@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
   BookOpen,
@@ -64,6 +65,7 @@ export function GuidedOnboardingModal({
 
   useEffect(() => {
     if (!open) return;
+    setStepIdx(0);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -77,14 +79,20 @@ export function GuidedOnboardingModal({
   const isLast = stepIdx === TOUR_STEPS.length - 1;
 
   return (
-    <div
+    <motion.div
       role="dialog"
       aria-modal="true"
       aria-label="Quick Start Welcome Guide"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.14 }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-[2px]"
       onClick={onClose}
     >
-      <div
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95, y: 10 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ type: 'spring', stiffness: 480, damping: 34 }}
         className="w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain rounded-2xl bg-white dark:bg-[#111722] border border-[#DCE3EC] dark:border-[#222C3E] p-5 sm:p-6 shadow-2xl space-y-5"
         onClick={(e) => e.stopPropagation()}
       >
@@ -103,7 +111,7 @@ export function GuidedOnboardingModal({
             type="button"
             onClick={onClose}
             aria-label="Close welcome guide"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white active:scale-90 transition-all cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -124,13 +132,24 @@ export function GuidedOnboardingModal({
           ))}
         </div>
 
-        <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
-          {current.description}
-        </p>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={stepIdx}
+            initial={{ opacity: 0, x: 8 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -8 }}
+            transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+            className="space-y-4"
+          >
+            <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+              {current.description}
+            </p>
 
-        <div className="p-3 rounded-xl bg-[#F6F8FB] dark:bg-[#0D131D] border border-[#DCE3EC] dark:border-[#1E2738] text-xs text-slate-600 dark:text-slate-300">
-          {current.tip}
-        </div>
+            <div className="p-3 rounded-xl bg-[#F6F8FB] dark:bg-[#0D131D] border border-[#DCE3EC] dark:border-[#1E2738] text-xs text-slate-600 dark:text-slate-300">
+              {current.tip}
+            </div>
+          </motion.div>
+        </AnimatePresence>
 
         {/* Final Step Quick Action Picker */}
         {isLast && (
@@ -196,8 +215,8 @@ export function GuidedOnboardingModal({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }
 
@@ -220,14 +239,20 @@ export function StarterPackModal({ open, onClose, onImportPack }: StarterPackMod
   if (!open) return null;
 
   return (
-    <div
+    <motion.div
       role="dialog"
       aria-modal="true"
       aria-label="Subject Starter Packs"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.14 }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-[2px]"
       onClick={onClose}
     >
-      <div
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95, y: 10 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ type: 'spring', stiffness: 480, damping: 34 }}
         className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto overscroll-contain rounded-2xl bg-white dark:bg-[#111722] border border-[#DCE3EC] dark:border-[#222C3E] p-5 sm:p-6 shadow-2xl space-y-5"
         onClick={(e) => e.stopPropagation()}
       >
@@ -280,8 +305,8 @@ export function StarterPackModal({ open, onClose, onImportPack }: StarterPackMod
             </button>
           ))}
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }
 

@@ -78,11 +78,11 @@ export function CommandPalette({
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
-    if (open) {
-      setQuery('');
-      setSelectedIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 20);
-    }
+    if (!open) return;
+    setQuery('');
+    setSelectedIndex(0);
+    const tid = window.setTimeout(() => inputRef.current?.focus(), 20);
+    return () => window.clearTimeout(tid);
   }, [open]);
 
   const actions = useMemo(
@@ -103,7 +103,7 @@ export function CommandPalette({
       },
       {
         id: 'view-research',
-        label: 'Open Research & Fact-Check (Live Google Search)',
+        label: 'Open Research & Fact-Check (Live Web Search)',
         group: 'Study Tools',
         icon: Globe,
         run: () => onSwitchView('research'),

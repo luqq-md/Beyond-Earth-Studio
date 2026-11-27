@@ -168,3 +168,150 @@ export function pickNextActiveNoteId(
   return remaining[0].id;
 }
 
+/**
+ * Normalizes a user-entered tag: removes leading "#", trims whitespace,
+ * collapses spaces to hyphens, strips unsafe symbols, and caps length at 24 chars.
+ */
+export function sanitizeTagInput(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^#+/, '')
+    .toLowerCase()
+    .replace(/\s+/g, '-')
+    .replace(/[^a-z0-9-_]/g, '')
+    .slice(0, 24);
+}
+
+/**
+ * Appends a new column to a 2D table matrix up to `maxCols` (default 6).
+ * Returns a fresh array or the original rows unchanged if already at the column cap.
+ */
+export function addTableColumn(rows: readonly (readonly string[])[], maxCols = 6): string[][] {
+  if (rows.length === 0) return [['Column 1']];
+  const currentCols = rows[0]?.length ?? 0;
+  if (currentCols >= maxCols) return rows.map((r) => [...r]);
+  const nextColNum = currentCols + 1;
+  return rows.map((row, idx) => [...row, idx === 0 ? `Column ${nextColNum}` : '']);
+}
+
+/**
+ * Removes a body row (rowIndex >= 1) while preserving the header row and at least one body row.
+ */
+export function removeTableRow(rows: readonly (readonly string[])[], rowIndex: number): string[][] {
+  if (rows.length <= 2 || rowIndex <= 0 || rowIndex >= rows.length) {
+    return rows.map((r) => [...r]);
+  }
+  return rows.filter((_, idx) => idx !== rowIndex).map((r) => [...r]);
+}
+
+/**
+ * Returns true when URL query parameters request skipping the initial splash
+ * (e.g. `?autostart=1` or `?skipSplash=1`).
+ */
+export function shouldSkipSplash(search: string): boolean {
+  if (!search) return false;
+  const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  const auto = params.get('autostart');
+  const skip = params.get('skipSplash');
+  return auto === '1' || auto === 'true' || skip === '1' || skip === 'true';
+}
+
+/**
+ * Resolves the persisted workspace theme ('light' | 'dark') from raw localStorage JSON,
+ * falling back to system dark preference cleanly when absent or malformed.
+ */
+export function resolveSavedTheme(
+  rawWorkspaceJson: string | null | undefined,
+  systemPrefersDark = false,
+): 'light' | 'dark' {
+  if (rawWorkspaceJson) {
+    try {
+      const parsed = JSON.parse(rawWorkspaceJson) as {
+        theme?: unknown;
+        profile?: { theme?: unknown } | null;
+      };
+      const candidate = parsed?.profile?.theme ?? parsed?.theme;
+      if (candidate === 'dark' || candidate === 'light') {
+        return candidate;
+      }
+    } catch {
+      // ignore malformed storage
+    }
+  }
+  return systemPrefersDark ? 'dark' : 'light';
+}
+
+/**
+ * Copies text reliably across desktop browsers, mobile WebViews, and sandboxed iframes
+ * where navigator.clipboard may be unavailable or restricted.
+ */
+export async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (!text) return false;
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to legacy textarea copy
+    }
+  }
+  if (typeof document === 'undefined') return false;
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.top = '-9999px';
+    textarea.style.left = '-9999px';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+const INTERACTIVE_TAGS = new Set(['BUTTON', 'A', 'SUMMARY']);
+const INTERACTIVE_ROLES = new Set(['button', 'tab', 'switch', 'menuitem', 'option', 'checkbox']);
+
+/**
+ * Pure predicate deciding whether a clicked element descriptor represents
+ * an interactive UI control that should emit a tactile click ring.
+ */
+export function isInteractiveClickElement(info: {
+  tagName?: string | null;
+  role?: string | null;
+  inputType?: string | null;
+  disabled?: boolean;
+  ariaDisabled?: string | null;
+}): boolean {
+  if (info.disabled || info.ariaDisabled === 'true') return false;
+  const tag = (info.tagName || '').toUpperCase();
+  if (INTERACTIVE_TAGS.has(tag)) return true;
+  if (tag === 'INPUT') {
+    const t = (info.inputType || '').toLowerCase();
+    return t === 'checkbox' || t === 'radio' || t === 'button' || t === 'submit';
+  }
+  const role = (info.role || '').toLowerCase();
+  return INTERACTIVE_ROLES.has(role);
+}
+
+/**
+ * Keeps only unexpired tactile click pulses and enforces a strict concurrency cap.
+ */
+export function pruneActivePulses<T extends { createdAt: number }>(
+  pulses: readonly T[],
+  now: number,
+  ttlMs = 340,
+  maxActive = 5,
+): T[] {
+  const alive = pulses.filter((p) => now - p.createdAt < ttlMs);
+  return alive.length > maxActive ? alive.slice(alive.length - maxActive) : alive;
+}
+
+
+

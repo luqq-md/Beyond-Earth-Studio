@@ -1,13 +1,20 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  addTableColumn,
   computeQuizProgress,
   cycleListIndex,
   estimateTextareaRows,
   evaluateSessionChecklist,
   filterSlashCommands,
   formatTimerClock,
+  isInteractiveClickElement,
   pickNextActiveNoteId,
+  pruneActivePulses,
+  removeTableRow,
+  resolveSavedTheme,
+  sanitizeTagInput,
+  shouldSkipSplash,
 } from './workspaceHelpers';
 import {
   decodeSharedBundle,
@@ -101,6 +108,77 @@ describe('workspaceHelpers', () => {
     assert.equal(pickNextActiveNoteId(notes, 'n2', 'cs'), 'n3');
     assert.equal(pickNextActiveNoteId(notes, 'n1', 'math'), 'n2');
     assert.equal(pickNextActiveNoteId([{ id: 'only', subjectId: 'cs' }], 'only', 'cs'), '');
+  });
+
+  it('sanitizeTagInput normalizes hashes, spaces, symbols, and length cleanly', () => {
+    assert.equal(sanitizeTagInput('  ##Midterm Exam! '), 'midterm-exam');
+    assert.equal(sanitizeTagInput('###'), '');
+    assert.equal(sanitizeTagInput('a'.repeat(40)).length, 24);
+  });
+
+  it('addTableColumn and removeTableRow respect table invariants', () => {
+    const base = [
+      ['A', 'B'],
+      ['1', '2'],
+      ['3', '4'],
+    ];
+    const expanded = addTableColumn(base, 3);
+    assert.deepEqual(expanded[0], ['A', 'B', 'Column 3']);
+    assert.deepEqual(expanded[1], ['1', '2', '']);
+    // Respects maxCols cap
+    const capped = addTableColumn(expanded, 3);
+    assert.equal(capped[0].length, 3);
+    // Removes body row cleanly, never removes header or last body row
+    const trimmed = removeTableRow(base, 1);
+    assert.equal(trimmed.length, 2);
+    assert.deepEqual(trimmed[1], ['3', '4']);
+    assert.equal(removeTableRow(trimmed, 1).length, 2);
+    assert.equal(removeTableRow(base, 0).length, 3);
+  });
+
+  it('shouldSkipSplash detects autostart and skipSplash query params accurately', () => {
+    assert.equal(shouldSkipSplash(''), false);
+    assert.equal(shouldSkipSplash('?foo=bar'), false);
+    assert.equal(shouldSkipSplash('?autostart=1'), true);
+    assert.equal(shouldSkipSplash('?tab=notes&autostart=true'), true);
+    assert.equal(shouldSkipSplash('?skipSplash=1'), true);
+    assert.equal(shouldSkipSplash('?autostart=0'), false);
+  });
+
+  it('resolveSavedTheme reads persisted theme safely and falls back to system preference', () => {
+    assert.equal(resolveSavedTheme(JSON.stringify({ profile: { theme: 'dark' } }), false), 'dark');
+    assert.equal(resolveSavedTheme(JSON.stringify({ profile: { theme: 'light' } }), true), 'light');
+    assert.equal(resolveSavedTheme(JSON.stringify({ theme: 'dark' }), false), 'dark');
+    assert.equal(resolveSavedTheme(JSON.stringify({ theme: 'light' }), true), 'light');
+    assert.equal(resolveSavedTheme('not-json', true), 'dark');
+    assert.equal(resolveSavedTheme(null, false), 'light');
+    assert.equal(resolveSavedTheme(JSON.stringify({ profile: { theme: 'invalid' } }), true), 'dark');
+  });
+
+  it('isInteractiveClickElement detects enabled controls and ignores disabled or text inputs', () => {
+    assert.equal(isInteractiveClickElement({ tagName: 'BUTTON' }), true);
+    assert.equal(isInteractiveClickElement({ tagName: 'BUTTON', disabled: true }), false);
+    assert.equal(isInteractiveClickElement({ tagName: 'a' }), true);
+    assert.equal(isInteractiveClickElement({ tagName: 'DIV', role: 'tab' }), true);
+    assert.equal(isInteractiveClickElement({ tagName: 'DIV', role: 'button', ariaDisabled: 'true' }), false);
+    assert.equal(isInteractiveClickElement({ tagName: 'INPUT', inputType: 'checkbox' }), true);
+    assert.equal(isInteractiveClickElement({ tagName: 'INPUT', inputType: 'text' }), false);
+    assert.equal(isInteractiveClickElement({ tagName: 'DIV' }), false);
+  });
+
+  it('pruneActivePulses drops expired pulses and enforces concurrency cap', () => {
+    const pulses = [
+      { id: 1, createdAt: 100 },
+      { id: 2, createdAt: 500 },
+      { id: 3, createdAt: 550 },
+      { id: 4, createdAt: 600 },
+      { id: 5, createdAt: 650 },
+    ];
+    const pruned = pruneActivePulses(pulses, 700, 300, 3);
+    assert.deepEqual(
+      pruned.map((p) => p.id),
+      [3, 4, 5],
+    );
   });
 });
 

@@ -15,15 +15,28 @@ const TYPING_COALESCE_MS = 600;
  */
 export function useNoteUndoRedo() {
   const [stacks, setStacks] = useState<Record<string, HistoryBucket>>({});
+  const stacksRef = useRef<Record<string, HistoryBucket>>(stacks);
+  stacksRef.current = stacks;
   const lastPushAtRef = useRef<Record<string, number>>({});
 
   const recordSnapshot = useCallback((previousNote: Note, nextNote: Note) => {
+    if (
+      previousNote.title === nextNote.title &&
+      previousNote.folder === nextNote.folder &&
+      previousNote.isFavorite === nextNote.isFavorite &&
+      previousNote.tags.length === nextNote.tags.length &&
+      previousNote.blocks === nextNote.blocks
+    ) {
+      return;
+    }
+
     const now = Date.now();
     const lastPush = lastPushAtRef.current[nextNote.id] || 0;
     const structuralChange =
       previousNote.blocks.length !== nextNote.blocks.length ||
       previousNote.title !== nextNote.title ||
-      previousNote.isFavorite !== nextNote.isFavorite;
+      previousNote.isFavorite !== nextNote.isFavorite ||
+      previousNote.tags.length !== nextNote.tags.length;
 
     if (!structuralChange && now - lastPush <= TYPING_COALESCE_MS) {
       return;
@@ -32,61 +45,53 @@ export function useNoteUndoRedo() {
     lastPushAtRef.current[nextNote.id] = now;
     setStacks((prev) => {
       const bucket = prev[nextNote.id] || { past: [], future: [] };
-      return {
+      const updated: Record<string, HistoryBucket> = {
         ...prev,
         [nextNote.id]: {
           past: [...bucket.past.slice(-(MAX_HISTORY_PER_NOTE - 1)), previousNote],
           future: [],
         },
       };
+      stacksRef.current = updated;
+      return updated;
     });
   }, []);
 
-  const popUndo = useCallback(
-    (activeNote: Note | null): Note | null => {
-      if (!activeNote) return null;
-      const bucket = stacks[activeNote.id];
-      if (!bucket || bucket.past.length === 0) return null;
+  const popUndo = useCallback((activeNote: Note | null): Note | null => {
+    if (!activeNote) return null;
+    const bucket = stacksRef.current[activeNote.id];
+    if (!bucket || bucket.past.length === 0) return null;
 
-      const previous = bucket.past[bucket.past.length - 1];
-      setStacks((prev) => {
-        const cur = prev[activeNote.id];
-        if (!cur || cur.past.length === 0) return prev;
-        return {
-          ...prev,
-          [activeNote.id]: {
-            past: cur.past.slice(0, -1),
-            future: [activeNote, ...cur.future.slice(0, MAX_HISTORY_PER_NOTE - 1)],
-          },
-        };
-      });
-      return previous;
-    },
-    [stacks],
-  );
+    const previous = bucket.past[bucket.past.length - 1];
+    const nextStacks: Record<string, HistoryBucket> = {
+      ...stacksRef.current,
+      [activeNote.id]: {
+        past: bucket.past.slice(0, -1),
+        future: [activeNote, ...bucket.future.slice(0, MAX_HISTORY_PER_NOTE - 1)],
+      },
+    };
+    stacksRef.current = nextStacks;
+    setStacks(nextStacks);
+    return previous;
+  }, []);
 
-  const popRedo = useCallback(
-    (activeNote: Note | null): Note | null => {
-      if (!activeNote) return null;
-      const bucket = stacks[activeNote.id];
-      if (!bucket || bucket.future.length === 0) return null;
+  const popRedo = useCallback((activeNote: Note | null): Note | null => {
+    if (!activeNote) return null;
+    const bucket = stacksRef.current[activeNote.id];
+    if (!bucket || bucket.future.length === 0) return null;
 
-      const next = bucket.future[0];
-      setStacks((prev) => {
-        const cur = prev[activeNote.id];
-        if (!cur || cur.future.length === 0) return prev;
-        return {
-          ...prev,
-          [activeNote.id]: {
-            past: [...cur.past.slice(-(MAX_HISTORY_PER_NOTE - 1)), activeNote],
-            future: cur.future.slice(1),
-          },
-        };
-      });
-      return next;
-    },
-    [stacks],
-  );
+    const next = bucket.future[0];
+    const nextStacks: Record<string, HistoryBucket> = {
+      ...stacksRef.current,
+      [activeNote.id]: {
+        past: [...bucket.past.slice(-(MAX_HISTORY_PER_NOTE - 1)), activeNote],
+        future: bucket.future.slice(1),
+      },
+    };
+    stacksRef.current = nextStacks;
+    setStacks(nextStacks);
+    return next;
+  }, []);
 
   const canUndo = useCallback(
     (noteId: string | undefined) => Boolean(noteId && (stacks[noteId]?.past.length ?? 0) > 0),

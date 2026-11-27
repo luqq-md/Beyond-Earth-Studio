@@ -71,15 +71,18 @@ export function CheatSheetView({
   const handleSaveSheetAsNote = () => {
     if (!sheet) return;
     const ts = Date.now();
+    const formulas = Array.isArray(sheet.keyFormulas) ? sheet.keyFormulas : [];
+    const traps = Array.isArray(sheet.examTraps) ? sheet.examTraps : [];
+    const checklist = Array.isArray(sheet.quickMemoryChecklist) ? sheet.quickMemoryChecklist : [];
     const blocks: NoteBlock[] = [
       { id: `cs-${ts}-h`, type: 'heading', content: `${sheet.title} — Exam Cheat Sheet` },
-      { id: `cs-${ts}-p`, type: 'paragraph', content: sheet.subtitle },
+      { id: `cs-${ts}-p`, type: 'paragraph', content: sheet.subtitle || '' },
     ];
-    sheet.keyFormulas.forEach((f, idx) => {
+    formulas.forEach((f, idx) => {
       blocks.push({ id: `cs-${ts}-fn-${idx}`, type: 'paragraph', content: `${f.name}: ${f.whenToUse}` });
       blocks.push({ id: `cs-${ts}-fl-${idx}`, type: 'latex', content: f.latex });
     });
-    sheet.examTraps.forEach((trap, idx) => {
+    traps.forEach((trap, idx) => {
       blocks.push({
         id: `cs-${ts}-t-${idx}`,
         type: 'callout',
@@ -87,7 +90,7 @@ export function CheatSheetView({
         content: `Exam Trap: ${trap}`,
       });
     });
-    sheet.quickMemoryChecklist.forEach((item, idx) => {
+    checklist.forEach((item, idx) => {
       blocks.push({
         id: `cs-${ts}-c-${idx}`,
         type: 'checklist',
@@ -157,10 +160,10 @@ export function CheatSheetView({
               type="button"
               disabled={busy}
               onClick={() => void handleGenerate()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#3F9E14] hover:bg-[#348710] dark:bg-[#80FF3B] text-white dark:text-zinc-950 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#3F9E14] hover:bg-[#348710] dark:bg-[#80FF3B] text-white dark:text-zinc-950 text-xs font-semibold disabled:opacity-50 cursor-pointer whitespace-nowrap"
             >
               {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-              <span>{busy ? 'Condensing Notes...' : `Build Cheat Sheet (${scopeTitle})`}</span>
+              <span>{busy ? 'Condensing Notes...' : 'Build Cheat Sheet'}</span>
             </button>
           </div>
         </div>
@@ -186,7 +189,13 @@ export function CheatSheetView({
         )}
 
         {/* Generated Printable Cheat Sheet */}
-        {sheet && (
+        {sheet && (() => {
+          const formulas = Array.isArray(sheet.keyFormulas) ? sheet.keyFormulas : [];
+          const definitions = Array.isArray(sheet.coreDefinitions) ? sheet.coreDefinitions : [];
+          const comparisons = Array.isArray(sheet.comparisons) ? sheet.comparisons : [];
+          const traps = Array.isArray(sheet.examTraps) ? sheet.examTraps : [];
+          const checklist = Array.isArray(sheet.quickMemoryChecklist) ? sheet.quickMemoryChecklist : [];
+          return (
           <div className="space-y-4">
             <div className="no-print flex flex-wrap items-center justify-end gap-2">
               <button
@@ -223,13 +232,13 @@ export function CheatSheetView({
               </header>
 
               {/* Key Formulas & Rules */}
-              {sheet.keyFormulas.length > 0 && (
+              {formulas.length > 0 && (
                 <section className="space-y-2.5">
                   <h3 className="text-xs font-bold uppercase tracking-wide text-[#3F9E14] dark:text-[#80FF3B]">
                     Must-Know Formulas &amp; Rules
                   </h3>
                   <div className="grid sm:grid-cols-2 gap-3">
-                    {sheet.keyFormulas.map((f, i) => (
+                    {formulas.map((f, i) => (
                       <div
                         key={i}
                         className="p-3.5 rounded-xl bg-[#F8FAFC] dark:bg-[#0D131D] border border-[#E5ECF4] dark:border-[#1E2738] space-y-1.5"
@@ -254,7 +263,7 @@ export function CheatSheetView({
                     Core Definitions
                   </h3>
                   <div className="divide-y divide-[#E5ECF4] dark:divide-[#1E2738] border-t border-b border-[#E5ECF4] dark:border-[#1E2738]">
-                    {sheet.coreDefinitions.map((def, i) => (
+                    {definitions.map((def, i) => (
                       <div key={i} className="py-2 text-xs">
                         <span className="font-semibold text-slate-900 dark:text-white">
                           {def.term}:{' '}
@@ -272,7 +281,7 @@ export function CheatSheetView({
                     Key Comparisons &amp; Mechanisms
                   </h3>
                   <div className="divide-y divide-[#E5ECF4] dark:divide-[#1E2738] border-t border-b border-[#E5ECF4] dark:border-[#1E2738]">
-                    {sheet.comparisons.map((c, i) => (
+                    {comparisons.map((c, i) => (
                       <div key={i} className="py-2 text-xs">
                         <span className="font-semibold text-slate-900 dark:text-white">
                           {c.topic}:{' '}
@@ -294,7 +303,7 @@ export function CheatSheetView({
                     <span>Classic Exam Traps to Avoid</span>
                   </div>
                   <ul className="space-y-1 text-xs text-amber-950 dark:text-amber-200 list-disc list-inside">
-                    {sheet.examTraps.map((trap, i) => (
+                    {traps.map((trap, i) => (
                       <li key={i}>
                         <RichMathText text={trap} />
                       </li>
@@ -307,7 +316,7 @@ export function CheatSheetView({
                     5-Minute Pre-Exam Self-Check
                   </div>
                   <div className="space-y-1.5">
-                    {sheet.quickMemoryChecklist.map((item, idx) => (
+                    {checklist.map((item, idx) => (
                       <button
                         key={idx}
                         type="button"
@@ -341,7 +350,8 @@ export function CheatSheetView({
               </div>
             </article>
           </div>
-        )}
+          );
+        })()}
       </div>
     </div>
   );
