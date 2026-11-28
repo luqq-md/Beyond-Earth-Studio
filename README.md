@@ -6,13 +6,13 @@
 
 <br />
 
-### [Launch the Live App ↗](https://ais-dev-t6kmp6i3wipquu2wubzc56-893466956009.asia-east1.run.app) &nbsp;&nbsp;·&nbsp;&nbsp; [Jump Into the Workspace →](https://ais-dev-t6kmp6i3wipquu2wubzc56-893466956009.asia-east1.run.app/workspace)
+### [Launch Beyond Earth Study ↗](https://beyond-earth-studio-860121106254.asia-southeast1.run.app) &nbsp;&nbsp;·&nbsp;&nbsp; [Open the Workspace →](https://beyond-earth-studio-860121106254.asia-southeast1.run.app/workspace)
 
-<sub>Works right in your browser on laptop, tablet, and phone — no signup required to explore.</sub>
+<sub>Live on laptop, tablet, and phone — no signup needed to try it, installable as an offline PWA.</sub>
 
 <br />
 
-<a href="https://ais-dev-t6kmp6i3wipquu2wubzc56-893466956009.asia-east1.run.app/workspace">
+<a href="https://beyond-earth-studio-860121106254.asia-southeast1.run.app/workspace">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/preview-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="./docs/preview-light.png" />
@@ -20,7 +20,7 @@
   </picture>
 </a>
 
-<sub><i>Click the preview to open the live desk (switches automatically between Bright and Dark mode).</i></sub>
+<sub><i>Click the desk to open it live (preview adapts automatically to Bright or Dark mode).</i></sub>
 
 </div>
 
@@ -47,9 +47,30 @@ Beyond Earth Study puts all of that on one fast, distraction-free desk. Drop in 
 
 ---
 
-## Take a 60-second live tour
+## See the 3D landing page & mobile desk
 
-Open the [**live workspace**](https://ais-dev-t6kmp6i3wipquu2wubzc56-893466956009.asia-east1.run.app/workspace) and try these five things:
+<table>
+  <tr>
+    <td width="72%" valign="top">
+      <a href="https://beyond-earth-studio-860121106254.asia-southeast1.run.app">
+        <img src="./docs/preview-landing.png" alt="Beyond Earth Study 3D interactive hero" width="100%" />
+      </a>
+      <p align="center"><sub>Interactive 3D hero & quick-start preview</sub></p>
+    </td>
+    <td width="28%" valign="top">
+      <a href="https://beyond-earth-studio-860121106254.asia-southeast1.run.app/workspace">
+        <img src="./docs/preview-mobile.png" alt="Beyond Earth Study mobile workspace" width="100%" />
+      </a>
+      <p align="center"><sub>Installable mobile PWA</sub></p>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Try this 60-second live tour
+
+Open the [**live workspace**](https://beyond-earth-studio-860121106254.asia-southeast1.run.app/workspace) and try these five things:
 
 - [ ] Hit `Ctrl + K` (or `⌘ + K`) to jump to any note, tool, focus timer, or export in two keystrokes.
 - [ ] Click **AI Buddy** in the top-right and drag its left border to resize it smoothly.
@@ -59,28 +80,17 @@ Open the [**live workspace**](https://ais-dev-t6kmp6i3wipquu2wubzc56-89346695600
 
 ---
 
-<details>
-<summary><strong>See the 3D landing page & mobile desk</strong></summary>
-<br />
+## Run it on your own machine (3 commands)
 
-<table>
-  <tr>
-    <td width="72%" valign="top">
-      <a href="https://ais-dev-t6kmp6i3wipquu2wubzc56-893466956009.asia-east1.run.app">
-        <img src="./docs/preview-landing.png" alt="Beyond Earth Study 3D interactive hero" width="100%" />
-      </a>
-      <p align="center"><sub>Interactive 3D hero & quick-start preview</sub></p>
-    </td>
-    <td width="28%" valign="top">
-      <a href="https://ais-dev-t6kmp6i3wipquu2wubzc56-893466956009.asia-east1.run.app/workspace">
-        <img src="./docs/preview-mobile.png" alt="Beyond Earth Study mobile workspace" width="100%" />
-      </a>
-      <p align="center"><sub>Installable mobile PWA</sub></p>
-    </td>
-  </tr>
-</table>
+Requires **Node.js 20+** and a **Groq API key** (`GROQ_API_KEY`) for AI tools.
 
-</details>
+```bash
+npm install
+cp .env.example .env
+npm run dev
+```
+
+Open **http://localhost:3000** — done.
 
 <details>
 <summary><strong>Handy keyboard shortcuts</strong></summary>
@@ -96,30 +106,43 @@ Open the [**live workspace**](https://ais-dev-t6kmp6i3wipquu2wubzc56-89346695600
 </details>
 
 <details>
-<summary><strong>Run it on your own machine (3 commands)</strong></summary>
+<summary><strong>Build, test & environment variables</strong></summary>
 <br />
 
-Requires **Node.js 20+** and a **Groq API key** (`GROQ_API_KEY`) for AI tools.
+Add your keys to `.env`:
 
-```bash
-npm install
-cp .env.example .env
-npm run dev
+```env
+GROQ_API_KEY=your_key_here
+
+# Optional PostgreSQL / Cloud SQL settings for persistent multi-device accounts
+SQL_HOST=
+SQL_PORT=5432
+SQL_USER=
+SQL_PASSWORD=
+SQL_DB_NAME=
+
+NODE_ENV=development
+PORT=3000
 ```
 
-Open **http://localhost:3000** — done.
+Scripts:
 
 ```bash
-# Type check, tests, and production build
-npm run lint
+npm run lint     # TypeScript check
+npm run build    # Production bundle
+npm start        # Run production server (with NODE_ENV=production)
+```
+
+Unit tests:
+
+```bash
 npx tsx --test src/utils/workspaceHelpers.test.ts src/utils/markdownParser.test.ts src/server/groqChatHelpers.test.ts
-npm run build && NODE_ENV=production npm start
 ```
 
 </details>
 
 <details>
-<summary><strong>Tech stack & accounts</strong></summary>
+<summary><strong>Under the hood</strong></summary>
 <br />
 
 - **UI & Motion:** React 19, TypeScript, Vite 8, Tailwind CSS v4, Motion, Three.js, KaTeX
@@ -135,6 +158,6 @@ npm run build && NODE_ENV=production npm start
 
 Built for calmer study nights and sharper exam mornings.
 
-**[Open Beyond Earth Study ↗](https://ais-dev-t6kmp6i3wipquu2wubzc56-893466956009.asia-east1.run.app)**
+**[Open Beyond Earth Study ↗](https://beyond-earth-studio-860121106254.asia-southeast1.run.app)**
 
 </div>
