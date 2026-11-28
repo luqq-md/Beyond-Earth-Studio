@@ -122,7 +122,7 @@ export const NOTE_TEMPLATES: NoteTemplate[] = [
           id: `tpl-${ts}-3`,
           type: 'checklist',
           checked: false,
-          content: 'Complete 15 spaced-repetition flashcards',
+          content: 'Complete a 5-question active-recall practice quiz',
         },
         {
           id: `tpl-${ts}-4`,

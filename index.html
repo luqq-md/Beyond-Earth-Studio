@@ -3,16 +3,25 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="only light" />
+    <meta name="theme-color" content="#FFFFFF" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="BeyondEarth" />
+    <meta name="darkreader-lock" />
     <link rel="icon" href="/favicon.ico" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <title>Beyond Earth Study — All-in-One AI Student Notes & Exam Mastery</title>
     <meta
       name="description"
-      content="Turn class notes, textbooks, and homework problems into step-by-step explanations, flashcards, personalized study plans, and one-page exam cheat sheets."
+      content="Turn class notes, textbooks, and homework problems into step-by-step explanations, interactive quizzes, personalized study plans, and one-page exam cheat sheets."
     />
     <meta property="og:title" content="Beyond Earth Study — All-in-One AI Student Notes & Exam Mastery" />
     <meta
       property="og:description"
-      content="Turn class notes, textbooks, and homework problems into step-by-step explanations, flashcards, personalized study plans, and one-page exam cheat sheets."
+      content="Turn class notes, textbooks, and homework problems into step-by-step explanations, interactive quizzes, personalized study plans, and one-page exam cheat sheets."
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -25,28 +34,36 @@
     <script>
       (function () {
         try {
-          var raw = localStorage.getItem('beyond_earth_study_workspace_v1');
-          var theme = null;
-          if (raw) {
-            var parsed = JSON.parse(raw);
-            var saved = parsed && ((parsed.profile && parsed.profile.theme) || parsed.theme);
-            if (saved === 'dark' || saved === 'light') {
-              theme = saved;
+          var isWorkspace =
+            window.location.pathname.indexOf('/workspace') === 0 ||
+            window.location.hash.indexOf('#share=') === 0;
+          var theme = 'light';
+          if (isWorkspace) {
+            var raw = localStorage.getItem('beyond_earth_study_workspace_v1');
+            if (raw) {
+              var parsed = JSON.parse(raw);
+              var saved = parsed && ((parsed.profile && parsed.profile.theme) || parsed.theme);
+              if (saved === 'dark') {
+                theme = 'dark';
+              }
             }
           }
-          if (!theme && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-            theme = 'dark';
-          }
-          if (theme === 'dark') {
-            document.documentElement.classList.add('dark');
-          } else {
-            document.documentElement.classList.remove('dark');
-          }
+          var isDark = theme === 'dark';
+          var scheme = isDark ? 'dark' : 'only light';
+          var bg = isDark ? '#090D12' : '#FFFFFF';
+          document.documentElement.classList.toggle('dark', isDark);
+          document.documentElement.setAttribute('data-theme', theme);
+          document.documentElement.style.colorScheme = scheme;
+          document.documentElement.style.backgroundColor = bg;
+          var meta = document.querySelector('meta[name="color-scheme"]');
+          if (meta) meta.setAttribute('content', scheme);
+          var themeMeta = document.querySelector('meta[name="theme-color"]');
+          if (themeMeta) themeMeta.setAttribute('content', bg);
         } catch (e) {}
       })();
     </script>
   </head>
-  <body class="bg-[#F6F8FB] dark:bg-[#090D12] text-slate-900 dark:text-slate-100 antialiased selection:bg-[#80FF3B] selection:text-zinc-950">
+  <body class="bg-white dark:bg-[#090D12] text-slate-900 dark:text-slate-100 antialiased selection:bg-[#80FF3B] selection:text-zinc-950">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

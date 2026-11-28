@@ -9,36 +9,42 @@ import {
   Globe,
   Headphones,
   HelpCircle,
-  Layers,
   Loader2,
+  Maximize2,
   MessageSquare,
+  Minimize2,
   Network,
-  Pause,
-  Play,
   Plus,
   RefreshCw,
   RotateCcw,
   Send,
   Sparkles,
   Square,
-  Volume2,
+  Trash2,
   X,
   XCircle,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { motion } from 'motion/react';
 import { aiClient } from '../../services/aiClient';
 import { haptics } from '../../services/haptics';
-import { buildGroundedContext, scheduleSM2 } from '../../services/workspaceStorage';
-import { computeQuizProgress, copyTextToClipboard } from '../../utils/workspaceHelpers';
+import { buildGroundedContext } from '../../services/workspaceStorage';
+import { markdownToNoteBlocks } from '../../utils/markdownParser';
+import {
+  computeQuizProgress,
+  copyTextToClipboard,
+  STUDIO_DEFAULT_WIDTH,
+  STUDIO_EXPANDED_WIDTH,
+} from '../../utils/workspaceHelpers';
 import { RichMathText } from './LatexBlock';
+import { MarkdownMathRenderer } from './MarkdownMathRenderer';
+import { StudioVoicePanel } from './StudioVoicePanel';
 import { AIBuddyTriggerIcon } from './WorkspaceBrandIcons';
 import type {
   ChatMessage,
   ConceptGraphData,
   ConceptNode,
-  Flashcard,
   GroundingScope,
   Note,
   NoteBlock,
@@ -54,13 +60,22 @@ interface AIStudyStudioProps {
   activeNote: Note | null;
   activeSubject: Subject | null;
   allNotes: Note[];
-  flashcards: Flashcard[];
   isDrawer?: boolean;
+  isVisible?: boolean;
+  panelWidth?: number;
+  minWidth?: number;
+  maxWidth?: number;
+  isResizing?: boolean;
+  onResizeStart?: () => void;
+  onResizeWidth?: (width: number) => void;
+  onResizeEnd?: (width: number) => void;
+  onToggleExpandWidth?: () => void;
+  onResetWidth?: () => void;
   requestedTab?: { tab: StudioTabId; nonce: number } | null;
   onCloseDrawer?: () => void;
   onInsertBlock: (block: NoteBlock) => void;
-  onAddFlashcards: (cards: Flashcard[]) => void;
-  onUpdateFlashcard: (card: Flashcard) => void;
+  onInsertBlocks?: (blocks: NoteBlock[]) => void;
+  onSummaryOrMapUsed?: () => void;
   onRecordQuizAttempt: (attempt: QuizAttempt, xpBonus: number) => void;
   onHighlightConcept: (keyword: string) => void;
   onNotify: (msg: string) => void;
@@ -70,43 +85,96 @@ const STUDIO_TABS: Array<{ id: StudioTabId; label: string; icon: typeof MessageS
   { id: 'chat', label: 'Chat', icon: MessageSquare },
   { id: 'summary', label: 'Summary', icon: FileText },
   { id: 'quiz', label: 'Quiz', icon: HelpCircle },
-  { id: 'flashcards', label: 'Cards', icon: Layers },
-  { id: 'mindmap', label: 'Graph', icon: Network },
-  { id: 'audio', label: 'Audio', icon: Headphones },
+  { id: 'mindmap', label: 'Map', icon: Network },
+  { id: 'audio', label: 'Voice', icon: Headphones },
 ];
 
-const SUMMARY_MODES: Array<{ id: SummaryMode; label: string }> = [
-  { id: 'tldr', label: '3-Line TL;DR' },
-  { id: 'cornell', label: 'Cornell Notes' },
-  { id: 'eli5', label: 'ELI5' },
-  { id: 'definitions', label: 'Definitions' },
-  { id: 'cram', label: '1-Page Cram' },
+const SUMMARY_MODES: Array<{ id: SummaryMode; label: string; hint: string }> = [
+  { id: 'tldr', label: 'Quick 3-Line', hint: 'Fastest 3-bullet recap of the core takeaway.' },
+  { id: 'eli5', label: 'Simple Explain', hint: 'Plain everyday words with zero heavy jargon.' },
+  { id: 'cornell', label: 'Cornell Notes', hint: 'Cue questions paired with clear study answers.' },
+  { id: 'definitions', label: 'Key Terms', hint: 'Clean glossary of important terms & formulas.' },
+  { id: 'cram', label: '1-Page Cram', hint: 'Everything high-yield before a test or quiz.' },
 ];
 
-const GROUP_COLORS: Record<ConceptNode['group'], { fill: string; stroke: string; text: string }> = {
-  core: { fill: '#3F9E14', stroke: '#80FF3B', text: '#FFFFFF' },
-  mechanism: { fill: '#1D4ED8', stroke: '#60A5FA', text: '#FFFFFF' },
-  formula: { fill: '#B45309', stroke: '#FBBF24', text: '#FFFFFF' },
-  application: { fill: '#6D28D9', stroke: '#A78BFA', text: '#FFFFFF' },
+const QUIZ_TYPE_LABELS: Record<QuizQuestionType, string> = {
+  mcq: 'Multiple Choice',
+  'true-false': 'True / False',
+  'fill-blank': 'Fill in Blank',
+  'assertion-reason': 'Cause & Effect',
+};
+
+const GROUP_META: Record<
+  ConceptNode['group'],
+  { label: string; fill: string; stroke: string; text: string }
+> = {
+  core: { label: 'Core Idea', fill: '#3F9E14', stroke: '#80FF3B', text: '#FFFFFF' },
+  mechanism: { label: 'How It Works', fill: '#1D4ED8', stroke: '#60A5FA', text: '#FFFFFF' },
+  formula: { label: 'Formula', fill: '#B45309', stroke: '#FBBF24', text: '#FFFFFF' },
+  application: { label: 'Real Use', fill: '#6D28D9', stroke: '#A78BFA', text: '#FFFFFF' },
 };
 
 export const AIStudyStudio = memo(function AIStudyStudio({
   activeNote,
   activeSubject,
   allNotes,
-  flashcards,
   isDrawer = false,
+  isVisible = true,
+  panelWidth = STUDIO_DEFAULT_WIDTH,
+  minWidth = 320,
+  maxWidth = 720,
+  isResizing = false,
+  onResizeStart,
+  onResizeWidth,
+  onResizeEnd,
+  onToggleExpandWidth,
+  onResetWidth,
   requestedTab = null,
   onCloseDrawer,
   onInsertBlock,
-  onAddFlashcards,
-  onUpdateFlashcard,
+  onInsertBlocks,
+  onSummaryOrMapUsed,
   onRecordQuizAttempt,
   onHighlightConcept,
   onNotify,
 }: AIStudyStudioProps) {
   const [tab, setTab] = useState<StudioTabId>('chat');
   const [scope, setScope] = useState<GroundingScope>('note');
+  const chatInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const canResize = Boolean(onResizeWidth) && maxWidth > minWidth + 16;
+  const isExpandedWidth = panelWidth >= Math.min(maxWidth, STUDIO_EXPANDED_WIDTH - 40);
+
+  const handleStartDragResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!canResize || !onResizeWidth) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = panelWidth;
+    let latestWidth = startWidth;
+    onResizeStart?.();
+    const prevCursor = document.body.style.cursor;
+    const prevUserSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const onMove = (ev: PointerEvent) => {
+      const delta = startX - ev.clientX;
+      latestWidth = Math.round(Math.min(maxWidth, Math.max(minWidth, startWidth + delta)));
+      onResizeWidth(latestWidth);
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevUserSelect;
+      onResizeEnd?.(latestWidth);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
 
   useEffect(() => {
     if (requestedTab?.tab) {
@@ -119,34 +187,56 @@ export const AIStudyStudio = memo(function AIStudyStudio({
     [scope, activeNote, allNotes],
   );
 
-  // ---------------- STREAMING CHAT + SOCRATIC TUTOR + LIVE WEB SEARCH ----------------
+  const scopeSummaryLabel = useMemo(() => {
+    if (scope === 'note') {
+      return activeNote?.title?.trim() || 'Current Note';
+    }
+    if (scope === 'folder') {
+      return `${activeNote?.folder || 'General'} folder`;
+    }
+    return `All ${activeSubject?.name || 'Subject'} notes`;
+  }, [scope, activeNote?.title, activeNote?.folder, activeSubject?.name]);
+
+  // ---------------- STREAMING CHAT + HINT MODE + FACT-CHECK ----------------
   const [socraticMode, setSocraticMode] = useState(false);
   const [useWebSearch, setUseWebSearch] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [chatBusy, setChatBusy] = useState(false);
   const [streamingMsgId, setStreamingMsgId] = useState<string | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'welcome',
-      role: 'assistant',
-      content:
-        'Ask anything grounded in your active note, folder, or full subject. Turn on **Live Web** to search Google with clickable citations, or **Socratic** for guided hints without spoilers.',
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    },
-  ]);
+  const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+  const createWelcomeMessage = (): ChatMessage => ({
+    id: 'welcome',
+    role: 'assistant',
+    content:
+      'Ask me anything about your notes. Turn on **Hint Mode** if you want step-by-step clues instead of direct answers.',
+    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+  });
+  const [messages, setMessages] = useState<ChatMessage[]>(() => [createWelcomeMessage()]);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const stickToBottomRef = useRef(true);
   const abortRef = useRef<AbortController | null>(null);
 
+  // Auto-size chat textarea cleanly between 1 and 5 rows
   useEffect(() => {
-    const el = chatScrollRef.current;
+    const el = chatInputRef.current;
     if (!el) return;
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    if (distanceFromBottom < 140 || streamingMsgId) {
-      chatEndRef.current?.scrollIntoView({ behavior: streamingMsgId ? 'auto' : 'smooth' });
-    }
-  }, [messages, streamingMsgId]);
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(120, Math.max(30, el.scrollHeight))}px`;
+  }, [chatInput, panelWidth]);
+
+  useEffect(() => {
+    if (!isVisible || tab !== 'chat' || !stickToBottomRef.current) return;
+    if (messages.length <= 1 && !streamingMsgId) return;
+    const container = chatScrollRef.current;
+    if (!container) return;
+    container.scrollTo({
+      top: container.scrollHeight,
+      behavior: streamingMsgId ? 'auto' : 'smooth',
+    });
+  }, [messages, streamingMsgId, isVisible, tab]);
 
   useEffect(() => {
     return () => {
@@ -171,13 +261,6 @@ export const AIStudyStudio = memo(function AIStudyStudio({
   const [quizBusy, setQuizBusy] = useState(false);
   const [quizError, setQuizError] = useState<string | null>(null);
 
-  // ---------------- FLASHCARDS (SM-2) ----------------
-  const [cardBusy, setCardBusy] = useState(false);
-  const [cardError, setCardError] = useState<string | null>(null);
-  const [studyIndex, setStudyIndex] = useState(0);
-  const [flipped, setFlipped] = useState(false);
-  const [deckFilter, setDeckFilter] = useState<'due' | 'all'>('due');
-
   // ---------------- MIND MAP / CONCEPT GRAPH ----------------
   const [graphData, setGraphData] = useState<ConceptGraphData | null>(null);
   const [graphBusy, setGraphBusy] = useState(false);
@@ -193,22 +276,6 @@ export const AIStudyStudio = memo(function AIStudyStudio({
     origY: 0,
   });
 
-  // ---------------- AUDIO OVERVIEW & READ-ALOUD ----------------
-  const [audioMode, setAudioMode] = useState<'single' | 'podcast'>('podcast');
-  const [audioBusy, setAudioBusy] = useState(false);
-  const [audioError, setAudioError] = useState<string | null>(null);
-  const [audioUrl, setAudioUrl] = useState<string | null>(null);
-  const [audioScript, setAudioScript] = useState<Array<{ speaker: string; line: string }>>([]);
-  const [playbackRate, setPlaybackRate] = useState(1);
-  const [browserSpeaking, setBrowserSpeaking] = useState(false);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-
-  useEffect(() => {
-    if (audioRef.current) {
-      audioRef.current.playbackRate = playbackRate;
-    }
-  }, [playbackRate, audioUrl]);
-
   // Reset stale generated outputs cleanly whenever the user switches to a different note
   useEffect(() => {
     setSummaryMarkdown('');
@@ -220,47 +287,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
     setGraphData(null);
     setSelectedNode(null);
     setGraphError(null);
-    setAudioScript([]);
-    setAudioError(null);
-    setAudioUrl((prev) => {
-      if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
-      return null;
-    });
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      setBrowserSpeaking(false);
-    }
   }, [activeNote?.id]);
-
-  useEffect(() => {
-    return () => {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-      if (audioUrl && audioUrl.startsWith('blob:')) {
-        URL.revokeObjectURL(audioUrl);
-      }
-    };
-  }, [audioUrl]);
-
-  const relevantCards = useMemo(() => {
-    if (!activeNote) return flashcards;
-    if (scope === 'note') {
-      const noteCards = flashcards.filter((c) => c.noteId === activeNote.id);
-      return noteCards.length > 0
-        ? noteCards
-        : flashcards.filter((c) => c.subjectId === activeNote.subjectId);
-    }
-    return flashcards.filter((c) => c.subjectId === activeNote.subjectId);
-  }, [flashcards, activeNote, scope]);
-
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const dueCards = useMemo(
-    () => relevantCards.filter((c) => c.nextReviewAt <= todayStr),
-    [relevantCards, todayStr],
-  );
-  const activeDeck = deckFilter === 'due' && dueCards.length > 0 ? dueCards : relevantCards;
-  const currentCard = activeDeck[studyIndex % Math.max(1, activeDeck.length)] || null;
 
   // ---------------- HANDLERS ----------------
   const handleStopStream = () => {
@@ -270,10 +297,12 @@ export const AIStudyStudio = memo(function AIStudyStudio({
     setStreamingMsgId(null);
   };
 
-  const sendChatText = async (rawText: string) => {
+  const sendChatText = async (rawText: string, isRetry = false) => {
     const text = rawText.trim();
     if (!text || chatBusy) return;
     setChatError(null);
+    setLastFailedPrompt(null);
+    stickToBottomRef.current = true;
     const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const userMsg: ChatMessage = {
       id: `m-${Date.now()}`,
@@ -292,12 +321,27 @@ export const AIStudyStudio = memo(function AIStudyStudio({
       usedWebSearch: useWebSearch,
     };
 
-    const historyForModel = [...messages, userMsg]
+    // Send ONLY prior completed turns in history (never duplicate the current user message or welcome/stopped placeholders)
+    const priorMessages = isRetry
+      ? messages.filter((m, idx) => !(idx === messages.length - 1 && m.role === 'user' && m.content === text))
+      : messages;
+    const historyForModel = priorMessages
+      .filter(
+        (m) =>
+          m.id !== 'welcome' &&
+          m.content.trim().length > 0 &&
+          m.content.trim() !== 'Generation stopped.',
+      )
       .slice(-8)
       .map((m) => ({ role: m.role, content: m.content }));
 
-    setMessages((prev) => [...prev, userMsg, placeholder]);
-    setChatInput('');
+    setMessages((prev) => {
+      const base = isRetry
+        ? prev.filter((m, idx) => !(idx === prev.length - 1 && m.role === 'user' && m.content === text))
+        : prev;
+      return [...base, userMsg, placeholder];
+    });
+    if (!isRetry) setChatInput('');
     setChatBusy(true);
     setStreamingMsgId(assistantId);
 
@@ -338,6 +382,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
         );
       } else {
         setChatError(err instanceof Error ? err.message : 'Chat stream failed.');
+        setLastFailedPrompt(text);
         setMessages((prev) => prev.filter((m) => m.id !== assistantId || m.content.trim().length > 0));
       }
     } finally {
@@ -345,6 +390,21 @@ export const AIStudyStudio = memo(function AIStudyStudio({
       setChatBusy(false);
       setStreamingMsgId(null);
     }
+  };
+
+  const insertMarkdownToActiveNote = (markdown: string, idPrefix: string, successMessage: string) => {
+    const structured = markdownToNoteBlocks(markdown, `${idPrefix}-${Date.now()}`);
+    if (onInsertBlocks && structured.length > 0) {
+      onInsertBlocks(structured);
+    } else {
+      onInsertBlock({
+        id: `${idPrefix}-${Date.now()}`,
+        type: 'callout',
+        calloutTone: 'tip',
+        content: markdown,
+      });
+    }
+    onNotify(successMessage);
   };
 
   const handleSendChat = async (e: React.FormEvent) => {
@@ -364,6 +424,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
     try {
       const res = await aiClient.summarize({ context: groundedContext, mode });
       setSummaryMarkdown(res.markdown);
+      onSummaryOrMapUsed?.();
     } catch (err: unknown) {
       setSummaryError(err instanceof Error ? err.message : 'Summarization failed.');
     } finally {
@@ -446,81 +507,6 @@ export const AIStudyStudio = memo(function AIStudyStudio({
     onNotify(`Retrying ${wrong.length} missed question${wrong.length > 1 ? 's' : ''}.`);
   };
 
-  const handleGenerateFlashcards = async () => {
-    if (!groundedContext || !activeNote) {
-      setCardError('Select a note first to generate flashcards.');
-      return;
-    }
-    setCardBusy(true);
-    setCardError(null);
-    try {
-      const res = await aiClient.generateFlashcards({ context: groundedContext, count: 5 });
-      const created: Flashcard[] = (res.cards || []).map((c, idx) => ({
-        id: `fc-${Date.now()}-${idx}`,
-        subjectId: activeNote.subjectId,
-        noteId: activeNote.id,
-        cardType: c.cardType === 'cloze' ? 'cloze' : 'basic',
-        front: c.front,
-        back: c.back,
-        subtopic: c.subtopic || activeNote.folder,
-        easeFactor: 2.5,
-        intervalDays: 1,
-        repetitions: 0,
-        lapses: 0,
-        nextReviewAt: todayStr,
-      }));
-      if (created.length > 0) {
-        onAddFlashcards(created);
-        setStudyIndex(0);
-        setFlipped(false);
-        onNotify(`Added ${created.length} SM-2 flashcards to your deck.`);
-      }
-    } catch (err: unknown) {
-      setCardError(err instanceof Error ? err.message : 'Flashcard generation failed.');
-    } finally {
-      setCardBusy(false);
-    }
-  };
-
-  const handleRateCard = (rating: 'again' | 'hard' | 'good' | 'easy') => {
-    if (!currentCard) return;
-    const updated = scheduleSM2(currentCard, rating);
-    onUpdateFlashcard(updated);
-    setFlipped(false);
-    setStudyIndex((i) => (i + 1) % Math.max(1, activeDeck.length));
-  };
-
-  // Keyboard shortcuts while studying flashcards: Space to flip, 1–4 to rate
-  useEffect(() => {
-    if (tab !== 'flashcards' || !currentCard) return;
-    const onCardKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      if (e.code === 'Space') {
-        e.preventDefault();
-        setFlipped((f) => !f);
-      } else if (e.key === '1') {
-        handleRateCard('again');
-      } else if (e.key === '2') {
-        handleRateCard('hard');
-      } else if (e.key === '3') {
-        handleRateCard('good');
-      } else if (e.key === '4') {
-        handleRateCard('easy');
-      }
-    };
-    window.addEventListener('keydown', onCardKey);
-    return () => window.removeEventListener('keydown', onCardKey);
-  }, [tab, currentCard, activeDeck.length]);
-
   const handleGenerateMindMap = async () => {
     if (!groundedContext) {
       setGraphError('Select a note with content to build a concept graph.');
@@ -534,62 +520,12 @@ export const AIStudyStudio = memo(function AIStudyStudio({
       setGraphData(data);
       setGraphZoom(1);
       setGraphPan({ x: 0, y: 0 });
+      onSummaryOrMapUsed?.();
     } catch (err: unknown) {
       setGraphError(err instanceof Error ? err.message : 'Concept map generation failed.');
     } finally {
       setGraphBusy(false);
     }
-  };
-
-  const handleGenerateAudio = async () => {
-    if (!groundedContext) {
-      setAudioError('Select a note first to synthesize audio.');
-      return;
-    }
-    setAudioBusy(true);
-    setAudioError(null);
-    try {
-      const res = await aiClient.generateAudioOverview({
-        context: groundedContext,
-        mode: audioMode,
-      });
-      setAudioScript(res.script || []);
-      if (res.audioBase64) {
-        setAudioUrl(`data:${res.mimeType || 'audio/wav'};base64,${res.audioBase64}`);
-      }
-      onNotify(
-        audioMode === 'podcast'
-          ? 'Two-host audio study overview ready.'
-          : 'Single-speaker read-aloud narration ready.',
-      );
-    } catch (err: unknown) {
-      setAudioError(err instanceof Error ? err.message : 'Audio generation failed.');
-    } finally {
-      setAudioBusy(false);
-    }
-  };
-
-  const toggleBrowserReadAloud = () => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      setAudioError('Browser speech synthesis is unavailable in this environment.');
-      return;
-    }
-    if (browserSpeaking) {
-      window.speechSynthesis.cancel();
-      setBrowserSpeaking(false);
-      return;
-    }
-    const text = activeNote
-      ? `${activeNote.title}. ${activeNote.blocks.map((b) => b.content).join('. ')}`
-      : '';
-    if (!text.trim()) return;
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text.slice(0, 3500));
-    utter.rate = playbackRate;
-    utter.onend = () => setBrowserSpeaking(false);
-    utter.onerror = () => setBrowserSpeaking(false);
-    setBrowserSpeaking(true);
-    window.speechSynthesis.speak(utter);
   };
 
   const graphLayout = useMemo(() => {
@@ -640,27 +576,117 @@ export const AIStudyStudio = memo(function AIStudyStudio({
 
   return (
     <aside
-      className={`no-print w-[356px] max-w-[92vw] shrink-0 h-full flex flex-col border-l border-[#DCE3EC] dark:border-[#1E2738] overflow-hidden overscroll-contain ${
+      style={{ width: `${panelWidth}px` }}
+      className={`no-print relative max-w-[92vw] shrink-0 h-full flex flex-col border-l border-[#DCE3EC] dark:border-[#1E2738] overflow-clip overscroll-contain ${
         isDrawer
           ? 'bg-[var(--be-env-studio-drawer)]'
           : 'bg-[var(--be-env-studio)]'
       }`}
     >
-      {/* Compact Top Panel Header + Grounding Scope */}
+      {/* Drag-to-Resize Handle on Left Edge (with safe min/max limits & keyboard support) */}
+      {canResize && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize AI Study Buddy panel"
+          aria-valuemin={minWidth}
+          aria-valuemax={maxWidth}
+          aria-valuenow={panelWidth}
+          tabIndex={0}
+          title="Drag left or right to resize chatbar (double-click to reset)"
+          onPointerDown={handleStartDragResize}
+          onDoubleClick={() => onResetWidth?.()}
+          onKeyDown={(e) => {
+            if (!onResizeWidth) return;
+            if (e.key === 'ArrowLeft') {
+              e.preventDefault();
+              const next = Math.min(maxWidth, panelWidth + 24);
+              onResizeWidth(next);
+              onResizeEnd?.(next);
+            } else if (e.key === 'ArrowRight') {
+              e.preventDefault();
+              const next = Math.max(minWidth, panelWidth - 24);
+              onResizeWidth(next);
+              onResizeEnd?.(next);
+            } else if (e.key === 'Home') {
+              e.preventDefault();
+              onResizeWidth(minWidth);
+              onResizeEnd?.(minWidth);
+            } else if (e.key === 'End') {
+              e.preventDefault();
+              onResizeWidth(maxWidth);
+              onResizeEnd?.(maxWidth);
+            }
+          }}
+          className="group absolute top-0 bottom-0 left-0 w-2.5 z-30 cursor-col-resize flex items-center justify-start focus:outline-none touch-none"
+        >
+          <span
+            className={`w-[3px] h-full transition-colors ${
+              isResizing
+                ? 'bg-[#3F9E14] dark:bg-[#80FF3B]'
+                : 'bg-transparent group-hover:bg-[#3F9E14]/50 dark:group-hover:bg-[#80FF3B]/45 group-focus-visible:bg-[#3F9E14]'
+            }`}
+          />
+          <span
+            aria-hidden="true"
+            className={`absolute left-[2px] top-1/2 -translate-y-1/2 w-1 h-10 rounded-full transition-all ${
+              isResizing
+                ? 'bg-[#3F9E14] dark:bg-[#80FF3B] scale-y-110'
+                : 'bg-slate-300/80 dark:bg-slate-600/80 group-hover:bg-[#3F9E14] dark:group-hover:bg-[#80FF3B]'
+            }`}
+          />
+        </div>
+      )}
+
+      {/* Live Width Limit Indicator While Dragging */}
+      {isResizing && (
+        <div className="pointer-events-none absolute top-14 left-3 z-40 px-2.5 py-1 rounded-lg bg-slate-900/90 dark:bg-[#80FF3B] text-white dark:text-zinc-950 font-mono-tabular text-[11px] font-semibold shadow-lg">
+          {panelWidth}px {panelWidth >= maxWidth ? '· Max limit' : panelWidth <= minWidth ? '· Min limit' : `· Max ${maxWidth}px`}
+        </div>
+      )}
+
+      {/* Compact Top Panel Header + Resize Toggle + Grounding Scope */}
       <div className="px-3 py-2 border-b border-[#DCE3EC] dark:border-[#1E2738] space-y-2 shrink-0">
-        <div className="flex items-center justify-between gap-2 min-w-0">
+        <div className="flex items-center justify-between gap-1.5 min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
             <AIBuddyTriggerIcon active className="w-4 h-4 text-slate-900 dark:text-white shrink-0" />
-            <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-              AI Study Buddy
+            <span className="text-xs font-semibold text-slate-900 dark:text-white whitespace-nowrap truncate">
+              {panelWidth >= 430 ? 'AI Study Buddy' : 'AI Buddy'}
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
+            {/* 1-Click Wider / Normal Chatbar Size Button */}
+            {canResize && onToggleExpandWidth && maxWidth >= minWidth + 60 && (
+              <button
+                type="button"
+                onClick={onToggleExpandWidth}
+                title={
+                  isExpandedWidth
+                    ? 'Shrink AI panel back to standard width'
+                    : 'Widen AI panel for easier reading (or drag left border)'
+                }
+                aria-label={isExpandedWidth ? 'Reset AI panel width' : 'Widen AI panel'}
+                className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md border border-[#DCE3EC] dark:border-[#243044] bg-white dark:bg-[#141C29] text-[10.5px] font-medium text-slate-600 dark:text-slate-300 hover:border-[#3F9E14] dark:hover:border-[#80FF3B] hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {isExpandedWidth ? (
+                  <>
+                    <Minimize2 className="w-3 h-3 shrink-0" />
+                    <span>Normal</span>
+                  </>
+                ) : (
+                  <>
+                    <Maximize2 className="w-3 h-3 shrink-0" />
+                    <span>Wider</span>
+                  </>
+                )}
+              </button>
+            )}
+
             <div
               className="inline-flex items-center rounded-lg bg-[#ECF1F8] dark:bg-[#141C29] border border-[#E2E8F2] dark:border-[#1E293B] p-0.5 text-[11px]"
               role="group"
-              aria-label="AI Grounding Scope"
+              aria-label="Choose what notes the AI reads"
             >
               {(
                 [
@@ -674,6 +700,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                   <button
                     key={s.id}
                     type="button"
+                    title={`Answer using your current ${s.label.toLowerCase()}`}
                     onClick={() => {
                       haptics.soft();
                       setScope(s.id);
@@ -709,8 +736,20 @@ export const AIStudyStudio = memo(function AIStudyStudio({
           </div>
         </div>
 
-        {/* 6 Studio Tabs with Smooth Gliding Active Indicator */}
-        <div className="grid grid-cols-6 gap-1">
+        {/* Crystal-Clear Context Line so Students Know What the AI Is Reading */}
+        <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-500 dark:text-slate-400 px-0.5">
+          <span className="truncate">
+            Reading: <span className="font-medium text-slate-700 dark:text-slate-200">{scopeSummaryLabel}</span>
+          </span>
+          {canResize && (
+            <span className="hidden sm:inline text-[10px] text-slate-400 shrink-0">
+              Drag edge to resize
+            </span>
+          )}
+        </div>
+
+        {/* 5 Clean Studio Tabs with Smooth Gliding Active Indicator */}
+        <div className="grid grid-cols-5 gap-1">
           {STUDIO_TABS.map((t) => {
             const Icon = t.icon;
             const active = tab === t.id;
@@ -722,7 +761,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                   haptics.tap();
                   setTab(t.id);
                 }}
-                className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-lg text-[10px] font-medium transition-colors duration-150 cursor-pointer active:scale-95 ${
+                className={`relative flex flex-col items-center justify-center gap-0.5 py-2 rounded-lg text-[10.5px] font-medium transition-colors duration-150 cursor-pointer active:scale-95 ${
                   active
                     ? 'text-white dark:text-zinc-950 font-semibold'
                     : 'text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-[#151E2E] hover:text-slate-900 dark:hover:text-white'
@@ -751,7 +790,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
         transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
         className="flex-1 min-h-0 flex flex-col overflow-hidden"
       >
-        {/* ================= 1. STREAMING CHAT + SOCRATIC TUTOR + LIVE WEB ================= */}
+        {/* ================= 1. STREAMING CHAT + HINT MODE + FACT-CHECK ================= */}
         {tab === 'chat' && (
           <div className="flex-1 min-h-0 flex flex-col">
             <div className="px-3 py-1.5 border-b border-[#E5ECF4] dark:border-[#1C2536] flex items-center justify-between gap-2 bg-white dark:bg-[#101722]">
@@ -763,7 +802,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                   haptics.toggle();
                   setUseWebSearch((v) => !v);
                 }}
-                title="Search live Google results with clickable sources"
+                title="Double-check facts carefully and separate general knowledge from your notes"
                 className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
                   useWebSearch
                     ? 'bg-[#EEF6EA] dark:bg-[#142616] border-[#A7DC91] dark:border-[#2A532F] text-[#2B770F] dark:text-[#80FF3B] font-semibold'
@@ -771,34 +810,64 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                 }`}
               >
                 <Globe className="w-3 h-3 shrink-0" />
-                <span>Live Web: {useWebSearch ? 'On' : 'Off'}</span>
+                <span>Fact-Check: {useWebSearch ? 'On' : 'Off'}</span>
               </button>
 
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] text-slate-600 dark:text-slate-300">Socratic</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={socraticMode}
-                  aria-label="Toggle Socratic Tutor mode"
-                  onClick={() => {
-                    haptics.toggle();
-                    setSocraticMode((v) => !v);
-                  }}
-                  className={`w-8 h-4.5 rounded-full transition-colors p-0.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
-                    socraticMode ? 'bg-[#3F9E14] dark:bg-[#80FF3B]' : 'bg-slate-300 dark:bg-slate-700'
-                  }`}
+              <div className="flex items-center gap-2">
+                <div
+                  className="flex items-center gap-1.5"
+                  title="Guides you with step-by-step hints instead of spoiling the answer"
                 >
-                  <span
-                    className={`block w-3.5 h-3.5 rounded-full bg-white dark:bg-zinc-950 transition-transform ${
-                      socraticMode ? 'translate-x-3.5' : 'translate-x-0'
+                  <span className="text-[11px] text-slate-600 dark:text-slate-300">Hint Mode</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={socraticMode}
+                    aria-label="Toggle Hint Mode"
+                    onClick={() => {
+                      haptics.toggle();
+                      setSocraticMode((v) => !v);
+                    }}
+                    className={`w-8 h-4.5 rounded-full transition-colors p-0.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14] ${
+                      socraticMode ? 'bg-[#3F9E14] dark:bg-[#80FF3B]' : 'bg-slate-300 dark:bg-slate-700'
                     }`}
-                  />
-                </button>
+                  >
+                    <span
+                      className={`block w-3.5 h-3.5 rounded-full bg-white dark:bg-zinc-950 transition-transform ${
+                        socraticMode ? 'translate-x-3.5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {messages.length > 1 && !chatBusy && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      haptics.soft();
+                      setMessages([createWelcomeMessage()]);
+                      setChatError(null);
+                    }}
+                    title="Clear chat history"
+                    aria-label="Clear chat history"
+                    className="p-1 rounded-md text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1A2436] transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             </div>
 
-            <div ref={chatScrollRef} className="flex-1 overflow-y-auto p-3 space-y-2.5">
+            <div
+              ref={chatScrollRef}
+              onScroll={() => {
+                const el = chatScrollRef.current;
+                if (!el) return;
+                const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+                stickToBottomRef.current = distance < 100;
+              }}
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-2.5"
+            >
               {messages.map((m) => {
                 const isStreamingThis = streamingMsgId === m.id;
                 return (
@@ -810,21 +879,21 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                     className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}
                   >
                     <div
-                      className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
+                      className={`rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
                         m.role === 'user'
-                          ? 'bg-slate-900 dark:bg-[#80FF3B] text-white dark:text-zinc-950 whitespace-pre-wrap rounded-br-sm shadow-2xs'
-                          : 'bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#222C3E] text-slate-800 dark:text-slate-100 rounded-bl-sm shadow-2xs'
+                          ? 'max-w-[88%] bg-slate-900 dark:bg-[#80FF3B] text-white dark:text-zinc-950 font-medium whitespace-pre-wrap rounded-br-sm shadow-2xs'
+                          : 'w-full max-w-full bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#222C3E] text-slate-800 dark:text-slate-100 rounded-bl-sm shadow-2xs overflow-hidden'
                       }`}
                     >
                       {m.role === 'assistant' ? (
                         m.content ? (
-                          <RichMathText text={m.content} />
+                          <MarkdownMathRenderer text={m.content} compact />
                         ) : (
                           <span className="inline-flex items-center gap-1.5 text-slate-400">
                             <Loader2 className="w-3 h-3 animate-spin text-[#3F9E14] dark:text-[#80FF3B]" />
                             <span>
                               {m.usedWebSearch
-                                ? 'Searching live web...'
+                                ? 'Checking key facts...'
                                 : socraticMode
                                   ? 'Forming guiding hint...'
                                   : 'Thinking...'}
@@ -842,7 +911,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                         <div className="mt-2.5 pt-2 border-t border-[#E5ECF4] dark:border-[#222C3E] space-y-1">
                           <div className="text-[10px] font-semibold uppercase tracking-wider text-[#3F9E14] dark:text-[#80FF3B] flex items-center gap-1">
                             <Globe className="w-3 h-3" />
-                            <span>Verified Web Sources</span>
+                            <span>Verified Sources</span>
                           </div>
                           <div className="space-y-1">
                             {m.sources.slice(0, 5).map((src, sIdx) => (
@@ -866,10 +935,47 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                           </div>
                         </div>
                       )}
+
+                      {m.role === 'assistant' && m.id !== 'welcome' && m.content && !isStreamingThis && (
+                        <div className="mt-2.5 pt-2 border-t border-[#EAEFF6] dark:border-[#1E293B] flex items-center justify-end gap-3 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              haptics.soft();
+                              void copyTextToClipboard(m.content);
+                              setCopiedMsgId(m.id);
+                              window.setTimeout(() => setCopiedMsgId((cur) => (cur === m.id ? null : cur)), 1600);
+                            }}
+                            className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                          >
+                            {copiedMsgId === m.id ? (
+                              <Check className="w-3 h-3 text-[#3F9E14] dark:text-[#80FF3B]" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                            <span>{copiedMsgId === m.id ? 'Copied' : 'Copy'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              haptics.success();
+                              insertMarkdownToActiveNote(
+                                m.content,
+                                'chat-ins',
+                                'Added AI explanation into your active note.',
+                              );
+                            }}
+                            className="inline-flex items-center gap-1 font-semibold text-[#2E7D10] dark:text-[#80FF3B] hover:opacity-80 cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>Save to Note</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                     <span className="text-[10px] text-slate-400 mt-1 px-1">
-                      {m.role === 'assistant' && m.usedWebSearch ? 'Web Search · ' : ''}
-                      {m.role === 'assistant' && m.socraticMode ? 'Socratic · ' : ''}
+                      {m.role === 'assistant' && m.usedWebSearch ? 'Fact-Check · ' : ''}
+                      {m.role === 'assistant' && m.socraticMode ? 'Hint Mode · ' : ''}
                       {m.timestamp}
                     </span>
                   </motion.div>
@@ -877,8 +983,21 @@ export const AIStudyStudio = memo(function AIStudyStudio({
               })}
 
               {chatError && (
-                <div className="p-2.5 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
-                  {chatError}
+                <div className="p-2.5 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/70 text-xs text-red-700 dark:text-red-300 flex items-start justify-between gap-2.5">
+                  <span className="leading-relaxed">{chatError}</span>
+                  {lastFailedPrompt && !chatBusy && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        haptics.tap();
+                        void sendChatText(lastFailedPrompt, true);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>Retry</span>
+                    </button>
+                  )}
                 </div>
               )}
               <div ref={chatEndRef} />
@@ -913,20 +1032,31 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                 haptics.action();
                 void handleSendChat(e);
               }}
-              className="p-2.5 border-t border-[#DCE3EC] dark:border-[#1E2738] bg-white/90 dark:bg-[#0F1622]/90"
+              className={`p-2.5 border-t border-[#DCE3EC] dark:border-[#1E2738] bg-white/95 dark:bg-[#0F1622]/95 ${isDrawer ? 'pb-safe' : ''}`}
             >
-              <div className="flex items-center gap-1.5 rounded-xl bg-[#F4F7FB] dark:bg-[#151E2E] border border-[#DCE3EC] dark:border-[#243044] p-1 pl-3 transition-all focus-within:border-[#3F9E14] dark:focus-within:border-[#80FF3B] focus-within:ring-2 focus-within:ring-[#3F9E14]/15 dark:focus-within:ring-[#80FF3B]/15">
-                <input
+              <div className="flex items-end gap-1.5 rounded-xl bg-[#F4F7FB] dark:bg-[#151E2E] border border-[#DCE3EC] dark:border-[#243044] p-1.5 pl-3 transition-all focus-within:border-[#3F9E14] dark:focus-within:border-[#80FF3B] focus-within:ring-2 focus-within:ring-[#3F9E14]/15 dark:focus-within:ring-[#80FF3B]/15">
+                <textarea
+                  ref={chatInputRef}
+                  rows={1}
                   value={chatInput}
                   onChange={(e) => setChatInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      if (chatInput.trim() && !chatBusy) {
+                        haptics.action();
+                        void sendChatText(chatInput);
+                      }
+                    }
+                  }}
                   placeholder={
                     useWebSearch
-                      ? 'Ask a live web question with sources...'
+                      ? 'Ask a question to verify key facts...'
                       : socraticMode
-                        ? 'Ask a question (hints only)...'
-                        : `Ask about this ${scope}...`
+                        ? 'Ask a question (hints only, no spoilers)...'
+                        : `Ask about this ${scope}... (Enter to send)`
                   }
-                  className="flex-1 min-w-0 py-1 bg-transparent text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
+                  className="flex-1 min-w-0 py-1 bg-transparent text-xs leading-relaxed text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none resize-none max-h-[120px] overflow-y-auto"
                 />
                 {chatBusy ? (
                   <button
@@ -962,34 +1092,39 @@ export const AIStudyStudio = memo(function AIStudyStudio({
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
               Pick a format below to condense your selected {scope} into clear study takeaways.
             </p>
-            <div className="flex flex-wrap gap-1">
-              {SUMMARY_MODES.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => void handleSummarize(m.id)}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
-                    summaryMode === m.id
-                      ? 'bg-slate-900 dark:bg-[#80FF3B] text-white dark:text-zinc-950 border-slate-900 dark:border-[#80FF3B]'
-                      : 'bg-white dark:bg-[#141C29] text-slate-700 dark:text-slate-200 border-[#DCE3EC] dark:border-[#243044] hover:border-slate-400'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap gap-1">
+                {SUMMARY_MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => void handleSummarize(m.id)}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
+                      summaryMode === m.id
+                        ? 'bg-slate-900 dark:bg-[#80FF3B] text-white dark:text-zinc-950 border-slate-900 dark:border-[#80FF3B]'
+                        : 'bg-white dark:bg-[#141C29] text-slate-700 dark:text-slate-200 border-[#DCE3EC] dark:border-[#243044] hover:border-slate-400'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {SUMMARY_MODES.find((x) => x.id === summaryMode)?.hint}
+              </p>
             </div>
 
             <button
               type="button"
               disabled={summaryBusy}
               onClick={() => void handleSummarize()}
-              className="w-full py-1.5 rounded-lg bg-[#3F9E14] dark:bg-[#80FF3B] text-white dark:text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              className="w-full py-2 rounded-lg bg-[#3F9E14] hover:bg-[#348710] dark:bg-[#80FF3B] text-white dark:text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
             >
               {summaryBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
               <span>
                 {summaryBusy
-                  ? 'Synthesizing Summary...'
-                  : `Generate ${SUMMARY_MODES.find((x) => x.id === summaryMode)?.label}`}
+                  ? 'Writing Summary...'
+                  : `Create ${SUMMARY_MODES.find((x) => x.id === summaryMode)?.label}`}
               </span>
             </button>
 
@@ -1026,13 +1161,12 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                     <button
                       type="button"
                       onClick={() => {
-                        onInsertBlock({
-                          id: `sum-${Date.now()}`,
-                          type: 'callout',
-                          calloutTone: 'tip',
-                          content: summaryMarkdown,
-                        });
-                        onNotify('Summary inserted into active note.');
+                        haptics.success();
+                        insertMarkdownToActiveNote(
+                          summaryMarkdown,
+                          'sum',
+                          'Summary inserted into active note.',
+                        );
                       }}
                       className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#3F9E14] dark:text-[#80FF3B] cursor-pointer"
                     >
@@ -1041,8 +1175,8 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                     </button>
                   </div>
                 </div>
-                <div className="text-xs leading-relaxed text-slate-700 dark:text-slate-200">
-                  <RichMathText text={summaryMarkdown} />
+                <div className="text-slate-700 dark:text-slate-200">
+                  <MarkdownMathRenderer text={summaryMarkdown} compact />
                 </div>
               </div>
             ) : (
@@ -1097,10 +1231,10 @@ export const AIStudyStudio = memo(function AIStudyStudio({
               <div className="flex flex-wrap gap-1">
                 {(
                   [
-                    { id: 'mcq', label: 'MCQ' },
+                    { id: 'mcq', label: 'Multiple Choice' },
                     { id: 'true-false', label: 'True / False' },
-                    { id: 'fill-blank', label: 'Fill Blank' },
-                    { id: 'assertion-reason', label: 'Assertion-Reason' },
+                    { id: 'fill-blank', label: 'Fill in Blank' },
+                    { id: 'assertion-reason', label: 'Cause & Effect' },
                   ] as const
                 ).map((qt) => {
                   const active = quizTypes.includes(qt.id);
@@ -1125,14 +1259,14 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                 type="button"
                 disabled={quizBusy}
                 onClick={() => void handleGenerateQuiz()}
-                className="w-full py-1.5 rounded-lg bg-[#3F9E14] dark:bg-[#80FF3B] text-white dark:text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                className="w-full py-2 rounded-lg bg-[#3F9E14] hover:bg-[#348710] dark:bg-[#80FF3B] text-white dark:text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
                 {quizBusy ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 ) : (
                   <BookOpenCheck className="w-3.5 h-3.5" />
                 )}
-                <span>{quizBusy ? 'Generating Quiz...' : 'Generate Grounded Quiz'}</span>
+                <span>{quizBusy ? 'Building Quiz...' : 'Start Practice Quiz'}</span>
               </button>
             </div>
 
@@ -1198,7 +1332,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                     >
                       <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
                         <span className="font-mono-tabular font-semibold">
-                          Q{idx + 1} · {q.type}
+                          Q{idx + 1} · {QUIZ_TYPE_LABELS[q.type] || q.type}
                         </span>
                         <span className="truncate">{q.subtopic}</span>
                       </div>
@@ -1274,13 +1408,22 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                   );
                 })}
 
-                {!quizSubmitted && (
+                {!quizSubmitted ? (
                   <button
                     type="button"
                     onClick={handleSubmitQuiz}
                     className="w-full py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 text-xs font-semibold cursor-pointer"
                   >
-                    Grade Quiz &amp; View Explanations
+                    Check Answers ({quizProgress.answered}/{quizProgress.total} answered)
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={quizBusy}
+                    onClick={() => void handleGenerateQuiz()}
+                    className="w-full py-2 rounded-xl border border-[#DCE3EC] dark:border-[#243044] bg-white dark:bg-[#141C29] text-xs font-semibold text-slate-800 dark:text-slate-100 hover:border-[#3F9E14] cursor-pointer"
+                  >
+                    Start a Fresh Quiz
                   </button>
                 )}
               </div>
@@ -1288,193 +1431,32 @@ export const AIStudyStudio = memo(function AIStudyStudio({
           </div>
         )}
 
-        {/* ================= 4. SPACED-REPETITION FLASHCARDS (SM-2 + INLINE LATEX) ================= */}
-        {tab === 'flashcards' && (
-          <div className="flex-1 overflow-y-auto p-3 space-y-3">
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Click a card to flip it, then rate how well you knew it to schedule the best review date.
-            </p>
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-xs text-slate-600 dark:text-slate-300">
-                <span className="font-mono-tabular font-semibold text-slate-900 dark:text-white">
-                  {dueCards.length}
-                </span>{' '}
-                due ·{' '}
-                <span className="font-mono-tabular">{relevantCards.length}</span> total
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    haptics.soft();
-                    setFlipped(false);
-                    setStudyIndex(0);
-                    setDeckFilter((f) => (f === 'due' ? 'all' : 'due'));
-                  }}
-                  className="px-2 py-1 rounded-md border border-[#DCE3EC] dark:border-[#243044] text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer"
-                >
-                  {deckFilter === 'due' ? 'Due' : 'All'}
-                </button>
-                <button
-                  type="button"
-                  disabled={cardBusy}
-                  onClick={() => void handleGenerateFlashcards()}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#3F9E14] dark:bg-[#80FF3B] text-white dark:text-zinc-950 text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
-                >
-                  {cardBusy ? (
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                  ) : (
-                    <Sparkles className="w-3 h-3" />
-                  )}
-                  <span>Generate 5</span>
-                </button>
-              </div>
-            </div>
-
-            {cardError && (
-              <div className="p-2.5 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
-                {cardError}
-              </div>
-            )}
-
-            {currentCard ? (
-              <div className="space-y-2.5">
-                {/* Deck Progress Bar */}
-                <div className="h-1 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                  <div
-                    className="h-full bg-[#3F9E14] dark:bg-[#80FF3B] transition-all duration-200"
-                    style={{
-                      width: `${Math.round((((studyIndex % activeDeck.length) + 1) / Math.max(1, activeDeck.length)) * 100)}%`,
-                    }}
-                  />
-                </div>
-
-                <div className="be-card-scene">
-                  <motion.button
-                    key={currentCard.id}
-                    type="button"
-                    initial={{ opacity: 0, x: 14, scale: 0.97 }}
-                    animate={{ opacity: 1, x: 0, scale: 1 }}
-                    transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                    onClick={() => {
-                      haptics.tap();
-                      setFlipped((f) => !f);
-                    }}
-                    className={`w-full min-h-[190px] rounded-2xl p-4 bg-white dark:bg-[#131A26] border transition-colors text-left flex flex-col justify-between cursor-pointer active:scale-[0.985] shadow-2xs ${
-                      flipped
-                        ? 'border-[#3F9E14]/70 dark:border-[#80FF3B]/65'
-                        : 'border-[#DCE3EC] dark:border-[#243044] hover:border-[#3F9E14] dark:hover:border-[#80FF3B]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between text-[11px] text-slate-400">
-                      <span className={`font-semibold transition-colors ${flipped ? 'text-[#3F9E14] dark:text-[#80FF3B]' : ''}`}>
-                        {flipped ? 'Answer' : currentCard.cardType === 'cloze' ? 'Cloze Deletion' : 'Prompt'}
-                      </span>
-                      <span className="truncate max-w-[160px]">{currentCard.subtopic}</span>
-                    </div>
-
-                    <AnimatePresence mode="wait" initial={false}>
-                      <motion.div
-                        key={`${currentCard.id}-${flipped ? 'back' : 'front'}`}
-                        initial={{ opacity: 0, rotateX: flipped ? -36 : 36, scale: 0.97 }}
-                        animate={{ opacity: 1, rotateX: 0, scale: 1 }}
-                        exit={{ opacity: 0, rotateX: flipped ? 36 : -36, scale: 0.97 }}
-                        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-                        className="py-3 text-sm leading-relaxed font-medium text-slate-900 dark:text-white"
-                      >
-                        {flipped ? (
-                          <RichMathText text={currentCard.back} clozeMode="reveal" />
-                        ) : (
-                          <RichMathText
-                            text={currentCard.front}
-                            clozeMode={currentCard.cardType === 'cloze' ? 'hide' : 'plain'}
-                          />
-                        )}
-                      </motion.div>
-                    </AnimatePresence>
-
-                    <div className="flex items-center justify-between text-[11px] text-slate-400">
-                      <span>Click or press Space to {flipped ? 'see prompt' : 'reveal'}</span>
-                      <span className="font-mono-tabular">
-                        EF {currentCard.easeFactor.toFixed(2)} · {currentCard.intervalDays}d
-                      </span>
-                    </div>
-                  </motion.button>
-                </div>
-
-                <div className="grid grid-cols-4 gap-1.5">
-                  {(
-                    [
-                      { id: 'again', keyHint: '1', label: 'Again', sub: '1d', cls: 'border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30' },
-                      { id: 'hard', keyHint: '2', label: 'Hard', sub: '0.8x', cls: 'border-amber-200 dark:border-amber-900/60 text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30' },
-                      { id: 'good', keyHint: '3', label: 'Good', sub: 'SM-2', cls: 'border-emerald-200 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30' },
-                      { id: 'easy', keyHint: '4', label: 'Easy', sub: '1.3x', cls: 'border-sky-200 dark:border-sky-900/60 text-sky-700 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/30' },
-                    ] as const
-                  ).map((btn) => (
-                    <button
-                      key={btn.id}
-                      type="button"
-                      onClick={() => {
-                        if (btn.id === 'good' || btn.id === 'easy') {
-                          haptics.success();
-                        } else {
-                          haptics.soft();
-                        }
-                        handleRateCard(btn.id);
-                      }}
-                      title={`Rate "${btn.label}" (shortcut: ${btn.keyHint})`}
-                      className={`py-1.5 rounded-xl border bg-white dark:bg-[#131A26] text-center transition-all cursor-pointer active:scale-95 ${btn.cls}`}
-                    >
-                      <span className="block text-xs font-semibold">{btn.label}</span>
-                      <span className="block font-mono-tabular text-[10px] opacity-75">
-                        {btn.sub} · [{btn.keyHint}]
-                      </span>
-                    </button>
-                  ))}
-                </div>
-
-                <div className="text-[11px] text-slate-500 flex items-center justify-between px-1">
-                  <span className="font-mono-tabular">
-                    Card {(studyIndex % activeDeck.length) + 1} / {activeDeck.length}
-                  </span>
-                  <span>Next: {currentCard.nextReviewAt}</span>
-                </div>
-              </div>
-            ) : (
-              <div className="rounded-xl border border-dashed border-[#CBD5E1] dark:border-[#263348] p-5 text-center text-xs text-slate-500">
-                No flashcards in this deck yet. Click <strong>Generate 5</strong> to auto-create
-                basic &amp; cloze SM-2 cards from your notes.
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ================= 5. INTERACTIVE MIND MAP & CONCEPT GRAPH ================= */}
+        {/* ================= 4. VISUAL CONCEPT MAP (LIGHT & DARK FRIENDLY) ================= */}
         {tab === 'mindmap' && (
           <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Visualize how ideas connect—click any box on the map to jump right to that section in your note.
+              See how ideas connect in one picture—click any concept to jump right to it in your note.
             </p>
             <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
                 disabled={graphBusy}
                 onClick={() => void handleGenerateMindMap()}
-                className="flex-1 py-1.5 rounded-lg bg-[#3F9E14] dark:bg-[#80FF3B] text-white dark:text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                className="flex-1 py-2 rounded-lg bg-[#3F9E14] hover:bg-[#348710] dark:bg-[#80FF3B] text-white dark:text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
                 {graphBusy ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 ) : (
                   <RefreshCw className="w-3.5 h-3.5" />
                 )}
-                <span>{graphBusy ? 'Mapping Concepts...' : 'Generate Concept Graph'}</span>
+                <span>{graphBusy ? 'Building Map...' : 'Build Visual Map'}</span>
               </button>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={() => setGraphZoom((z) => Math.max(0.65, Number((z - 0.15).toFixed(2))))}
                   title="Zoom out"
-                  aria-label="Zoom out concept graph"
+                  aria-label="Zoom out concept map"
                   className="p-1.5 rounded-lg bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#243044] text-slate-600 dark:text-slate-300 hover:border-slate-400 cursor-pointer"
                 >
                   <ZoomOut className="w-3.5 h-3.5" />
@@ -1483,7 +1465,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                   type="button"
                   onClick={() => setGraphZoom((z) => Math.min(1.8, Number((z + 0.15).toFixed(2))))}
                   title="Zoom in"
-                  aria-label="Zoom in concept graph"
+                  aria-label="Zoom in concept map"
                   className="p-1.5 rounded-lg bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#243044] text-slate-600 dark:text-slate-300 hover:border-slate-400 cursor-pointer"
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
@@ -1495,8 +1477,8 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                     setGraphZoom(1);
                     setGraphPan({ x: 0, y: 0 });
                   }}
-                  title="Reset graph view"
-                  aria-label="Reset concept graph zoom and position"
+                  title="Reset view"
+                  aria-label="Reset concept map zoom and position"
                   className="p-1.5 rounded-lg bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#243044] text-slate-600 dark:text-slate-300 hover:border-slate-400 cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
@@ -1512,8 +1494,23 @@ export const AIStudyStudio = memo(function AIStudyStudio({
 
             {graphData && graphLayout ? (
               <>
+                {/* Simple Plain-English Color Key */}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-slate-500 dark:text-slate-400 px-0.5">
+                  {(Object.entries(GROUP_META) as Array<[ConceptNode['group'], typeof GROUP_META.core]>).map(
+                    ([k, meta]) => (
+                      <span key={k} className="inline-flex items-center gap-1">
+                        <span
+                          className="w-2.5 h-2.5 rounded-xs shrink-0"
+                          style={{ backgroundColor: meta.fill }}
+                        />
+                        <span>{meta.label}</span>
+                      </span>
+                    ),
+                  )}
+                </div>
+
                 <div
-                  className="rounded-xl bg-[#0D131D] border border-[#222C3E] overflow-hidden cursor-grab active:cursor-grabbing select-none touch-none"
+                  className="rounded-xl bg-[#F7FAFE] dark:bg-[#0D131D] border border-[#DCE3EC] dark:border-[#222C3E] overflow-hidden cursor-grab active:cursor-grabbing select-none touch-none"
                   onPointerDown={(e) => {
                     dragStateRef.current = {
                       active: true,
@@ -1542,7 +1539,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                 >
                   <svg
                     viewBox={`0 0 ${graphLayout.width} ${graphLayout.height}`}
-                    className="w-full h-[280px]"
+                    className={`w-full ${isExpandedWidth ? 'h-[340px]' : 'h-[280px]'}`}
                   >
                     <g
                       transform={`translate(${graphPan.x}, ${graphPan.y}) scale(${graphZoom})`}
@@ -1559,14 +1556,16 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                               y1={a.y}
                               x2={b.x}
                               y2={b.y}
-                              stroke="#334155"
+                              stroke="#94A3B8"
+                              strokeOpacity={0.65}
                               strokeWidth={1.5}
                             />
                             <text
                               x={(a.x + b.x) / 2}
-                              y={(a.y + b.y) / 2 - 3}
-                              fill="#94A3B8"
+                              y={(a.y + b.y) / 2 - 4}
+                              fill="#64748B"
                               fontSize="8"
+                              fontWeight="500"
                               textAnchor="middle"
                             >
                               {edge.relation}
@@ -1578,7 +1577,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                       {(graphData.nodes || []).map((node) => {
                         const pos = graphLayout.positions[node.id];
                         if (!pos) return null;
-                        const style = GROUP_COLORS[node.group] || GROUP_COLORS.core;
+                        const style = GROUP_META[node.group] || GROUP_META.core;
                         const active = selectedNode?.id === node.id;
                         return (
                           <g
@@ -1592,14 +1591,15 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                             }}
                             className="cursor-pointer"
                           >
+                            <title>{node.label}</title>
                             <rect
-                              x={-48}
+                              x={-52}
                               y={-15}
-                              width={96}
+                              width={104}
                               height={30}
                               rx={8}
                               fill={style.fill}
-                              stroke={active ? '#FFFFFF' : style.stroke}
+                              stroke={active ? '#0F172A' : style.stroke}
                               strokeWidth={active ? 2.5 : 1.2}
                             />
                             <text
@@ -1609,7 +1609,7 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                               fontWeight="600"
                               textAnchor="middle"
                             >
-                              {node.label.length > 15 ? `${node.label.slice(0, 14)}…` : node.label}
+                              {node.label.length > 17 ? `${node.label.slice(0, 16)}…` : node.label}
                             </text>
                           </g>
                         );
@@ -1620,12 +1620,12 @@ export const AIStudyStudio = memo(function AIStudyStudio({
 
                 {selectedNode ? (
                   <div className="rounded-xl p-3 bg-white dark:bg-[#131A26] border border-[#DCE3EC] dark:border-[#222C3E] space-y-1">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-slate-900 dark:text-white">
                         {selectedNode.label}
                       </span>
-                      <span className="text-[10px] font-medium text-[#3F9E14] dark:text-[#80FF3B]">
-                        {selectedNode.group}
+                      <span className="text-[10.5px] font-medium text-[#2E7D10] dark:text-[#80FF3B]">
+                        {(GROUP_META[selectedNode.group] || GROUP_META.core).label}
                       </span>
                     </div>
                     <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -1634,146 +1634,71 @@ export const AIStudyStudio = memo(function AIStudyStudio({
                   </div>
                 ) : (
                   <p className="text-[11px] text-slate-500 text-center">
-                    Drag to pan · Click any node to highlight its source block in your note.
+                    Drag to move · Click any box below or on the map to highlight it in your note.
                   </p>
                 )}
+
+                {/* Easy-to-Read Clickable Concept List */}
+                <div className="space-y-1">
+                  <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    All Concepts ({graphData.nodes.length})
+                  </div>
+                  <div className="space-y-1">
+                    {graphData.nodes.map((node) => {
+                      const meta = GROUP_META[node.group] || GROUP_META.core;
+                      const active = selectedNode?.id === node.id;
+                      return (
+                        <button
+                          key={node.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedNode(node);
+                            onHighlightConcept(node.keyword || node.label);
+                            onNotify(`Highlighted "${node.label}" inside your note.`);
+                          }}
+                          className={`w-full text-left px-2.5 py-2 rounded-lg border text-xs transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                            active
+                              ? 'bg-[#EEF8E9] dark:bg-[#142616] border-[#A7DC91] dark:border-[#2A532F] text-slate-950 dark:text-white font-semibold'
+                              : 'bg-white dark:bg-[#131A26] border-[#DCE3EC] dark:border-[#222C3E] text-slate-700 dark:text-slate-200 hover:border-[#3F9E14]'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-2 min-w-0">
+                            <span
+                              className="w-2 h-2 rounded-xs shrink-0"
+                              style={{ backgroundColor: meta.fill }}
+                            />
+                            <span className="truncate">{node.label}</span>
+                          </span>
+                          <span className="text-[10px] text-slate-400 shrink-0">{meta.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </>
             ) : (
               <div className="rounded-xl border border-dashed border-[#CBD5E1] dark:border-[#263348] p-5 text-center text-xs text-slate-500 space-y-1">
                 <p className="font-medium text-slate-700 dark:text-slate-200">
-                  Interactive Concept Graph
+                  Visual Concept Map
                 </p>
                 <p>
-                  Turn dense lecture notes into a zoomable node-edge diagram. Clicking any concept
-                  scrolls directly to that explanation in your editor.
+                  Turns your notes into an easy diagram showing how key ideas connect. Click any
+                  concept to jump straight to that spot in your notes.
                 </p>
               </div>
             )}
           </div>
         )}
 
-        {/* ================= 6. TWO-HOST AUDIO OVERVIEW & READ-ALOUD ================= */}
+        {/* ================= 6. HANDS-FREE VOICE & 2-HOST PODCAST STUDIO ================= */}
         {tab === 'audio' && (
-          <div className="flex-1 overflow-y-auto p-3 space-y-3">
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Listen hands-free as an AI 2-host study podcast or instant browser read-aloud.
-            </p>
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#ECF1F8] dark:bg-[#141C29]">
-              <button
-                type="button"
-                onClick={() => setAudioMode('podcast')}
-                className={`py-1 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
-                  audioMode === 'podcast'
-                    ? 'bg-white dark:bg-[#1F2B3F] text-slate-950 dark:text-white font-semibold'
-                    : 'text-slate-500'
-                }`}
-              >
-                2-Host Podcast
-              </button>
-              <button
-                type="button"
-                onClick={() => setAudioMode('single')}
-                className={`py-1 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
-                  audioMode === 'single'
-                    ? 'bg-white dark:bg-[#1F2B3F] text-slate-950 dark:text-white font-semibold'
-                    : 'text-slate-500'
-                }`}
-              >
-                Read-Aloud
-              </button>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={audioBusy}
-                onClick={() => void handleGenerateAudio()}
-                className="flex-1 py-1.5 rounded-lg bg-[#3F9E14] dark:bg-[#80FF3B] text-white dark:text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
-              >
-                {audioBusy ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Headphones className="w-3.5 h-3.5" />
-                )}
-                <span>
-                  {audioBusy
-                    ? 'Synthesizing...'
-                    : audioMode === 'podcast'
-                      ? 'Generate 2-Host Audio'
-                      : 'Generate AI Narration'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={toggleBrowserReadAloud}
-                title="Instant hands-free browser speech"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#243044] text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
-              >
-                {browserSpeaking ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                <span>Quick Read</span>
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#131A26] border border-[#DCE3EC] dark:border-[#222C3E]">
-              <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
-                <Volume2 className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B]" />
-                <span>Speed</span>
-              </span>
-              <div className="flex items-center gap-1">
-                {[0.75, 1, 1.25, 1.5, 2].map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => setPlaybackRate(r)}
-                    className={`px-1.5 py-0.5 rounded text-[11px] font-mono-tabular cursor-pointer ${
-                      playbackRate === r
-                        ? 'bg-slate-900 dark:bg-[#80FF3B] text-white dark:text-zinc-950 font-semibold'
-                        : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {r}x
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {audioError && (
-              <div className="p-2.5 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
-                {audioError}
-              </div>
-            )}
-
-            {audioUrl && (
-              <div className="rounded-xl p-2.5 bg-white dark:bg-[#131A26] border border-[#DCE3EC] dark:border-[#222C3E]">
-                <audio ref={audioRef} controls src={audioUrl} className="w-full h-9" />
-              </div>
-            )}
-
-            {audioScript.length > 0 ? (
-              <div className="rounded-xl p-3 bg-white dark:bg-[#131A26] border border-[#DCE3EC] dark:border-[#222C3E] space-y-2">
-                <div className="text-[11px] font-semibold text-slate-500">Transcript</div>
-                {audioScript.map((seg, idx) => (
-                  <div key={idx} className="text-xs leading-relaxed">
-                    <span className="font-semibold text-[#3F9E14] dark:text-[#80FF3B] mr-1.5">
-                      {seg.speaker}:
-                    </span>
-                    <span className="text-slate-700 dark:text-slate-200">{seg.line}</span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="rounded-xl border border-dashed border-[#CBD5E1] dark:border-[#263348] p-5 text-center text-xs text-slate-500 space-y-1">
-                <p className="font-medium text-slate-700 dark:text-slate-200">
-                  Hands-Free Audio Revision
-                </p>
-                <p>
-                  Convert your {scope} into a lively 2-host podcast (Alex &amp; Sam) or single-voice
-                  narration with adjustable 0.75x–2x playback speed.
-                </p>
-              </div>
-            )}
-          </div>
+          <StudioVoicePanel
+            scope={scope}
+            groundedContext={groundedContext}
+            activeNote={activeNote}
+            onInsertBlock={onInsertBlock}
+            onNotify={onNotify}
+          />
         )}
       </motion.div>
     </aside>

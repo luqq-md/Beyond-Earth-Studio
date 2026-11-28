@@ -1,5 +1,11 @@
 import { memo, useMemo, type ReactNode } from 'react';
 import katex from 'katex';
+import {
+  INLINE_TOKEN_PLACEHOLDER_RE,
+  prepareInlineMathAndMarkdown,
+  unescapeMarkdownProse,
+  type ProtectedInlineToken,
+} from '../../utils/markdownParser';
 
 interface LatexBlockProps {
   expression: string;
@@ -32,7 +38,7 @@ export const LatexBlock = memo(function LatexBlock({
 
   return (
     <div
-      className={`w-full max-w-full overflow-x-auto overscroll-x-contain py-1 text-[0.82rem] sm:text-[0.95rem] text-slate-900 dark:text-slate-100 [&_.katex-display]:my-1 [&_.katex-display]:w-max [&_.katex-display]:min-w-full [&_.katex-display]:px-1.5 ${className}`}
+      className={`w-full max-w-full overflow-x-auto overscroll-x-contain py-1 text-[0.74rem] min-[400px]:text-[0.84rem] sm:text-[0.95rem] text-slate-900 dark:text-slate-100 [&_.katex-display]:my-1 [&_.katex-display]:w-max [&_.katex-display]:min-w-full [&_.katex-display]:px-1 ${className}`}
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );
@@ -44,11 +50,11 @@ interface RichMathTextProps {
   className?: string;
 }
 
-type Segment =
-  | { kind: 'text'; value: string }
-  | { kind: 'inline-math'; value: string; html: string | null }
-  | { kind: 'block-math'; value: string; html: string | null }
-  | { kind: 'cloze'; value: string };
+interface CompiledToken {
+  kind: ProtectedInlineToken['kind'];
+  value: string;
+  html: string | null;
+}
 
 function renderKatexSafe(expr: string, displayMode: boolean): string | null {
   try {
@@ -62,78 +68,174 @@ function renderKatexSafe(expr: string, displayMode: boolean): string | null {
   }
 }
 
-/**
- * Tokenizes prose containing $$display math$$, $inline math$ (avoiding bare currency like $50),
- * and Anki-style cloze markers {{c1::answer}}, pre-rendering KaTeX HTML once per text change.
- */
-function tokenizeRichMath(input: string): Segment[] {
-  const segments: Segment[] = [];
-  const regex = /\$\$([\s\S]+?)\$\$|\{\{c\d+::([\s\S]+?)\}\}|(?<!\$)\$(?!\s|\d+(?:[.,]\d+)?(?:\s|$))([^$\n]+?)(?<!\s)\$(?!\$)/g;
-
+function renderProtectedTokens(
+  segment: string,
+  tokens: CompiledToken[],
+  clozeMode: 'hide' | 'reveal' | 'plain',
+  keyPrefix: string,
+): ReactNode[] {
+  const out: ReactNode[] = [];
+  const re = new RegExp(INLINE_TOKEN_PLACEHOLDER_RE.source, 'g');
   let lastIndex = 0;
-  let match: RegExpExecArray | null;
+  let m: RegExpExecArray | null;
+  let partIdx = 0;
 
-  while ((match = regex.exec(input)) !== null) {
-    if (match.index > lastIndex) {
-      segments.push({ kind: 'text', value: input.slice(lastIndex, match.index) });
+  while ((m = re.exec(segment)) !== null) {
+    if (m.index > lastIndex) {
+      out.push(
+        <span key={`${keyPrefix}-p-${partIdx++}`}>
+          {unescapeMarkdownProse(segment.slice(lastIndex, m.index))}
+        </span>,
+      );
     }
-    if (match[1] !== undefined) {
-      const value = match[1].trim();
-      segments.push({ kind: 'block-math', value, html: renderKatexSafe(value, true) });
-    } else if (match[2] !== undefined) {
-      segments.push({ kind: 'cloze', value: match[2].trim() });
-    } else if (match[3] !== undefined) {
-      const value = match[3].trim();
-      segments.push({ kind: 'inline-math', value, html: renderKatexSafe(value, false) });
+
+    const token = tokens[Number(m[1])];
+    if (token) {
+      if (token.kind === 'code') {
+        out.push(
+          <code
+            key={`${keyPrefix}-c-${partIdx++}`}
+            className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#1B2536] font-mono text-[0.86em] text-slate-800 dark:text-emerald-300"
+          >
+            {token.value}
+          </code>,
+        );
+      } else if (token.kind === 'cloze') {
+        if (clozeMode === 'hide') {
+          out.push(
+            <span
+              key={`${keyPrefix}-z-${partIdx++}`}
+              className="inline-block mx-0.5 px-2 py-0.5 rounded bg-[#EEF6EA] dark:bg-[#172B1A] border border-[#B9E2A7] dark:border-[#2C5632] font-mono text-[0.85em] font-semibold text-[#2E7D10] dark:text-[#80FF3B]"
+            >
+              [ &hellip; ]
+            </span>,
+          );
+        } else if (clozeMode === 'reveal') {
+          out.push(
+            <span
+              key={`${keyPrefix}-z-${partIdx++}`}
+              className="inline-block mx-0.5 px-1.5 py-0.5 rounded bg-[#EEF6EA] dark:bg-[#172B1A] font-semibold text-[#2E7D10] dark:text-[#80FF3B]"
+            >
+              <RichMathText text={token.value} clozeMode="plain" />
+            </span>,
+          );
+        } else {
+          out.push(<span key={`${keyPrefix}-z-${partIdx++}`}>{token.value}</span>);
+        }
+      } else if (!token.html) {
+        out.push(
+          <code key={`${keyPrefix}-m-${partIdx++}`} className="font-mono text-[0.9em]">
+            {token.value}
+          </code>,
+        );
+      } else if (token.kind === 'block-math') {
+        out.push(
+          <span
+            key={`${keyPrefix}-bm-${partIdx++}`}
+            className="block overflow-x-auto my-1.5"
+            dangerouslySetInnerHTML={{ __html: token.html }}
+          />,
+        );
+      } else {
+        out.push(
+          <span
+            key={`${keyPrefix}-im-${partIdx++}`}
+            className="inline-block align-baseline mx-0.5 [&_.katex]:text-[0.98em]"
+            dangerouslySetInnerHTML={{ __html: token.html }}
+          />,
+        );
+      }
     }
-    lastIndex = regex.lastIndex;
+
+    lastIndex = re.lastIndex;
   }
 
-  if (lastIndex < input.length) {
-    segments.push({ kind: 'text', value: input.slice(lastIndex) });
+  if (lastIndex < segment.length) {
+    out.push(
+      <span key={`${keyPrefix}-p-${partIdx++}`}>
+        {unescapeMarkdownProse(segment.slice(lastIndex))}
+      </span>,
+    );
   }
 
-  return segments;
+  return out;
 }
 
-function renderInlineMarkdown(text: string): ReactNode[] {
+function renderMaskedMarkdown(
+  maskedText: string,
+  tokens: CompiledToken[],
+  clozeMode: 'hide' | 'reveal' | 'plain',
+): ReactNode[] {
   const nodes: ReactNode[] = [];
-  const mdRegex = /\*\*([^*\n]+?)\*\*|`([^`\n]+?)`|\*([^*\n]+?)\*/g;
+  // Matches ***bold italic***, **bold**, ~~strike~~, [label](https://url), *italic*, and _italic_
+  const mdRegex =
+    /\*\*\*([^*\n]+?)\*\*\*|\*\*([^*\n]+?)\*\*|~~([^~\n]+?)~~|\[([^\]\n]+?)\]\((https?:\/\/[^\s)]+)\)|(?<!\w)\*([^*\n]+?)\*(?!\w)|(?<!\w)_([^_\n]+?)_(?!\w)/g;
   let lastIdx = 0;
   let m: RegExpExecArray | null;
   let k = 0;
 
-  while ((m = mdRegex.exec(text)) !== null) {
+  while ((m = mdRegex.exec(maskedText)) !== null) {
     if (m.index > lastIdx) {
-      nodes.push(<span key={`t-${k++}`}>{text.slice(lastIdx, m.index)}</span>);
+      nodes.push(
+        ...renderProtectedTokens(
+          maskedText.slice(lastIdx, m.index),
+          tokens,
+          clozeMode,
+          `t-${k++}`,
+        ),
+      );
     }
+
     if (m[1] !== undefined) {
       nodes.push(
-        <strong key={`b-${k++}`} className="font-semibold">
-          {m[1]}
+        <strong key={`bi-${k++}`} className="font-semibold italic text-slate-900 dark:text-white">
+          {renderProtectedTokens(m[1], tokens, clozeMode, `bis-${k}`)}
         </strong>,
       );
     } else if (m[2] !== undefined) {
       nodes.push(
-        <code
-          key={`c-${k++}`}
-          className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#1B2536] font-mono text-[0.86em] text-slate-800 dark:text-emerald-300"
-        >
-          {m[2]}
-        </code>,
+        <strong key={`b-${k++}`} className="font-semibold text-slate-900 dark:text-white">
+          {renderProtectedTokens(m[2], tokens, clozeMode, `bs-${k}`)}
+        </strong>,
       );
     } else if (m[3] !== undefined) {
       nodes.push(
+        <del key={`del-${k++}`} className="line-through opacity-75">
+          {renderProtectedTokens(m[3], tokens, clozeMode, `dels-${k}`)}
+        </del>,
+      );
+    } else if (m[4] !== undefined && m[5] !== undefined) {
+      nodes.push(
+        <a
+          key={`a-${k++}`}
+          href={m[5]}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline decoration-[#3F9E14]/60 dark:decoration-[#80FF3B]/60 underline-offset-2 text-[#2B770F] dark:text-[#80FF3B] hover:opacity-80"
+        >
+          {renderProtectedTokens(m[4], tokens, clozeMode, `as-${k}`)}
+        </a>,
+      );
+    } else if (m[6] !== undefined) {
+      nodes.push(
         <em key={`i-${k++}`} className="italic">
-          {m[3]}
+          {renderProtectedTokens(m[6], tokens, clozeMode, `is-${k}`)}
+        </em>,
+      );
+    } else if (m[7] !== undefined) {
+      nodes.push(
+        <em key={`iu-${k++}`} className="italic">
+          {renderProtectedTokens(m[7], tokens, clozeMode, `ius-${k}`)}
         </em>,
       );
     }
     lastIdx = mdRegex.lastIndex;
   }
 
-  if (lastIdx < text.length) {
-    nodes.push(<span key={`t-${k++}`}>{text.slice(lastIdx)}</span>);
+  if (lastIdx < maskedText.length) {
+    nodes.push(
+      ...renderProtectedTokens(maskedText.slice(lastIdx), tokens, clozeMode, `t-${k++}`),
+    );
   }
   return nodes;
 }
@@ -143,61 +245,23 @@ export const RichMathText = memo(function RichMathText({
   clozeMode = 'plain',
   className = '',
 }: RichMathTextProps) {
-  const segments = useMemo(() => tokenizeRichMath(text || ''), [text]);
+  const prepared = useMemo(() => {
+    const { maskedText, tokens } = prepareInlineMathAndMarkdown(text || '');
+    const compiled: CompiledToken[] = tokens.map((tok) => {
+      if (tok.kind === 'block-math') {
+        return { ...tok, html: renderKatexSafe(tok.value, true) };
+      }
+      if (tok.kind === 'inline-math') {
+        return { ...tok, html: renderKatexSafe(tok.value, false) };
+      }
+      return { ...tok, html: null };
+    });
+    return { maskedText, compiled };
+  }, [text]);
 
   return (
     <span className={`whitespace-pre-wrap break-words ${className}`}>
-      {segments.map((seg, idx) => {
-        if (seg.kind === 'text') {
-          return <span key={idx}>{renderInlineMarkdown(seg.value)}</span>;
-        }
-        if (seg.kind === 'cloze') {
-          if (clozeMode === 'hide') {
-            return (
-              <span
-                key={idx}
-                className="inline-block mx-0.5 px-2 py-0.5 rounded bg-[#EEF6EA] dark:bg-[#172B1A] border border-[#B9E2A7] dark:border-[#2C5632] font-mono text-[0.85em] font-semibold text-[#2E7D10] dark:text-[#80FF3B]"
-              >
-                [ &hellip; ]
-              </span>
-            );
-          }
-          if (clozeMode === 'reveal') {
-            return (
-              <span
-                key={idx}
-                className="inline-block mx-0.5 px-1.5 py-0.5 rounded bg-[#EEF6EA] dark:bg-[#172B1A] font-semibold text-[#2E7D10] dark:text-[#80FF3B]"
-              >
-                <RichMathText text={seg.value} clozeMode="plain" />
-              </span>
-            );
-          }
-          return <span key={idx}>{seg.value}</span>;
-        }
-        if (!seg.html) {
-          return (
-            <code key={idx} className="font-mono text-[0.9em]">
-              {seg.value}
-            </code>
-          );
-        }
-        if (seg.kind === 'block-math') {
-          return (
-            <span
-              key={idx}
-              className="block overflow-x-auto my-1.5"
-              dangerouslySetInnerHTML={{ __html: seg.html }}
-            />
-          );
-        }
-        return (
-          <span
-            key={idx}
-            className="inline-block align-middle mx-0.5"
-            dangerouslySetInnerHTML={{ __html: seg.html }}
-          />
-        );
-      })}
+      {renderMaskedMarkdown(prepared.maskedText, prepared.compiled, clozeMode)}
     </span>
   );
 });

@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="be-bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0E1B16" />
+      <stop offset="55%" stop-color="#13291E" />
+      <stop offset="100%" stop-color="#1C4521" />
+    </linearGradient>
+    <linearGradient id="be-glow" x1="96" y1="96" x2="416" y2="416" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#80FF3B" />
+      <stop offset="100%" stop-color="#3F9E14" />
+    </linearGradient>
+    <radialGradient id="be-halo" cx="50%" cy="46%" r="48%">
+      <stop offset="0%" stop-color="#80FF3B" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#80FF3B" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#be-bg)" />
+  <circle cx="256" cy="240" r="210" fill="url(#be-halo)" />
+  <!-- Orbital horizon ring -->
+  <ellipse
+    cx="256"
+    cy="272"
+    rx="156"
+    ry="54"
+    transform="rotate(-14 256 272)"
+    stroke="url(#be-glow)"
+    stroke-width="14"
+    stroke-opacity="0.85"
+  />
+  <!-- Stylized open study book / horizon crest -->
+  <path
+    d="M144 214C144 196 158 182 176 182H224C240 182 252 192 256 206C260 192 272 182 288 182H336C354 182 368 196 368 214V322C368 332 360 340 350 340H286C272 340 262 346 256 356C250 346 240 340 226 340H162C152 340 144 332 144 322V214Z"
+    fill="#FFFFFF"
+    fill-opacity="0.96"
+  />
+  <path
+    d="M256 206V350"
+    stroke="#173420"
+    stroke-width="10"
+    stroke-linecap="round"
+  />
+  <!-- Clean page lines -->
+  <path d="M178 232H226M178 264H226M178 296H214" stroke="#3F9E14" stroke-width="10" stroke-linecap="round" />
+  <path d="M286 232H334M286 264H334M286 296H322" stroke="#13291E" stroke-opacity="0.7" stroke-width="10" stroke-linecap="round" />
+  <!-- Bright orbital star spark -->
+  <path
+    d="M366 116L376 142L402 152L376 162L366 188L356 162L330 152L356 142L366 116Z"
+    fill="#80FF3B"
+  />
+</svg>

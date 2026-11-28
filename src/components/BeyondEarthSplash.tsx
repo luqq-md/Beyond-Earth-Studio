@@ -16,7 +16,7 @@ export interface BeyondEarthSplashProps {
 
 const BOOT_CAPTIONS = [
   'Opening your study desk…',
-  'Syncing notes, formulas & flashcards…',
+  'Syncing notes, formulas & study tools…',
   'Ready to focus',
 ];
 

@@ -11,6 +11,7 @@ import {
 import { NOTE_TEMPLATES, type NoteTemplate } from '../../data/noteTemplates';
 import { haptics } from '../../services/haptics';
 import type { Note } from '../../types/workspace';
+import { computeHorizontalScrollTarget } from '../../utils/workspaceHelpers';
 
 interface NotePageTabsBarProps {
   notes: Note[];
@@ -29,14 +30,28 @@ export const NotePageTabsBar = memo(function NotePageTabsBar({
 }: NotePageTabsBarProps) {
   const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const tabListRef = useRef<HTMLDivElement | null>(null);
   const activeTabRef = useRef<HTMLButtonElement | null>(null);
+  const didMountRef = useRef(false);
 
   useEffect(() => {
-    activeTabRef.current?.scrollIntoView({
-      behavior: 'smooth',
-      inline: 'nearest',
-      block: 'nearest',
+    const container = tabListRef.current;
+    const tabEl = activeTabRef.current;
+    if (!container || !tabEl) return;
+    const targetLeft = computeHorizontalScrollTarget({
+      containerScrollLeft: container.scrollLeft,
+      containerWidth: container.clientWidth,
+      itemOffsetLeft: tabEl.offsetLeft,
+      itemWidth: tabEl.offsetWidth,
+      padding: 8,
     });
+    if (targetLeft !== null) {
+      container.scrollTo({
+        left: targetLeft,
+        behavior: didMountRef.current ? 'smooth' : 'auto',
+      });
+    }
+    didMountRef.current = true;
   }, [activeNoteId]);
 
   useEffect(() => {
@@ -61,6 +76,7 @@ export const NotePageTabsBar = memo(function NotePageTabsBar({
     <div className="no-print px-2.5 sm:px-4 py-1 border-b border-[#DCE3EC] dark:border-[#1E2738] bg-[var(--be-env-chrome)] flex items-center justify-between gap-2 shrink-0">
       {/* Scrollable Page Tabs for Active Subject */}
       <div
+        ref={tabListRef}
         role="tablist"
         aria-label="Pages in this subject"
         className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0 flex-1 pr-1"

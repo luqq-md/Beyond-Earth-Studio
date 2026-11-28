@@ -43,7 +43,7 @@ const TOUR_STEPS = [
     step: 'Step 3 of 4',
     title: 'Your AI Study Buddy Sits on the Right',
     description:
-      'Use the right panel to chat with your notes, switch on "Socratic Hint Mode" so it guides you instead of giving spoilers, generate 3-sentence summaries, practice quizzes, flashcards, or audio overviews.',
+      'Use the right panel to chat with your notes, switch on "Socratic Hint Mode" so it guides you instead of giving spoilers, generate 3-sentence summaries, practice quizzes, concept maps, or audio overviews.',
     tip: 'Tip: Every answer stays grounded strictly in the note, folder, or subject you select.',
   },
   {
@@ -267,7 +267,7 @@ export function StarterPackModal({ open, onClose, onImportPack }: StarterPackMod
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
               Each pack adds a subject folder, structured study note with equations or tables, and
-              starter flashcards so you can practice immediately.
+              exam checklists so you can practice immediately.
             </p>
           </div>
           <button

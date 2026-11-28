@@ -10,7 +10,6 @@ import {
 } from './schema.ts';
 import { createSeedWorkspace } from '../data/seedWorkspace.ts';
 import type {
-  Flashcard,
   Note,
   NoteBlock,
   QuizAttempt,
@@ -89,26 +88,6 @@ export async function loadUserWorkspace(
           })
           .onConflictDoNothing();
       }
-      for (const fc of seed.flashcards) {
-        await db
-          .insert(flashcards)
-          .values({
-            id: `${uid.slice(0, 8)}-${fc.id}`,
-            userUid: uid,
-            subjectId: `${uid.slice(0, 8)}-${fc.subjectId}`,
-            noteId: `${uid.slice(0, 8)}-${fc.noteId}`,
-            cardType: fc.cardType,
-            front: fc.front,
-            back: fc.back,
-            subtopic: fc.subtopic,
-            easeFactor: fc.easeFactor,
-            intervalDays: fc.intervalDays,
-            repetitions: fc.repetitions,
-            lapses: fc.lapses,
-            nextReviewAt: fc.nextReviewAt,
-          })
-          .onConflictDoNothing();
-      }
       for (const qa of seed.quizAttempts) {
         await db
           .insert(quizAttempts)
@@ -139,10 +118,9 @@ export async function loadUserWorkspace(
       }
     }
 
-    const [subjRows, noteRows, cardRows, quizRows, logRows] = await Promise.all([
+    const [subjRows, noteRows, quizRows, logRows] = await Promise.all([
       db.select().from(subjects).where(eq(subjects.userUid, uid)),
       db.select().from(notes).where(eq(notes.userUid, uid)),
-      db.select().from(flashcards).where(eq(flashcards.userUid, uid)),
       db.select().from(quizAttempts).where(eq(quizAttempts.userUid, uid)),
       db.select().from(studyLogs).where(eq(studyLogs.userUid, uid)),
     ]);
@@ -177,20 +155,6 @@ export async function loadUserWorkspace(
         splitSource: (n.splitSource as SplitSource | null) ?? null,
         updatedAt: n.updatedAt.toISOString(),
       })),
-      flashcards: cardRows.map((c) => ({
-        id: c.id,
-        subjectId: c.subjectId,
-        noteId: c.noteId,
-        cardType: c.cardType === 'cloze' ? 'cloze' : 'basic',
-        front: c.front,
-        back: c.back,
-        subtopic: c.subtopic,
-        easeFactor: c.easeFactor,
-        intervalDays: c.intervalDays,
-        repetitions: c.repetitions,
-        lapses: c.lapses,
-        nextReviewAt: c.nextReviewAt,
-      })),
       quizAttempts: quizRows.map((q) => ({
         id: q.id,
         subjectId: q.subjectId,
@@ -206,7 +170,14 @@ export async function loadUserWorkspace(
         date: l.date,
         minutes: l.minutes,
         xpEarned: l.xpEarned,
-        activityType: (l.activityType as StudyLog['activityType']) || 'notes',
+        activityType:
+          l.activityType === 'notes' ||
+          l.activityType === 'quiz' ||
+          l.activityType === 'feynman' ||
+          l.activityType === 'exam' ||
+          l.activityType === 'pomodoro'
+            ? l.activityType
+            : 'quiz',
       })),
     };
   } catch (error) {
@@ -313,47 +284,6 @@ export async function removeSubject(uid: string, subjectId: string) {
   } catch (error) {
     console.error('Database query failed (removeSubject):', error);
     throw new Error('Failed to delete subject.', { cause: error });
-  }
-}
-
-export async function upsertFlashcards(uid: string, cards: Flashcard[]) {
-  try {
-    for (const c of cards) {
-      await db
-        .insert(flashcards)
-        .values({
-          id: c.id,
-          userUid: uid,
-          subjectId: c.subjectId,
-          noteId: c.noteId,
-          cardType: c.cardType,
-          front: c.front,
-          back: c.back,
-          subtopic: c.subtopic,
-          easeFactor: c.easeFactor,
-          intervalDays: c.intervalDays,
-          repetitions: c.repetitions,
-          lapses: c.lapses,
-          nextReviewAt: c.nextReviewAt,
-        })
-        .onConflictDoUpdate({
-          target: flashcards.id,
-          set: {
-            front: c.front,
-            back: c.back,
-            subtopic: c.subtopic,
-            easeFactor: c.easeFactor,
-            intervalDays: c.intervalDays,
-            repetitions: c.repetitions,
-            lapses: c.lapses,
-            nextReviewAt: c.nextReviewAt,
-          },
-          setWhere: eq(flashcards.userUid, uid),
-        });
-    }
-  } catch (error) {
-    console.error('Database query failed (upsertFlashcards):', error);
-    throw new Error('Failed to save flashcards.', { cause: error });
   }
 }
 

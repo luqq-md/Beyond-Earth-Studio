@@ -1,6 +1,5 @@
 import { createSeedWorkspace } from '../data/seedWorkspace';
 import type {
-  Flashcard,
   GroundingScope,
   Note,
   QuizAttempt,
@@ -73,17 +72,46 @@ export function loadLocalWorkspace(): WorkspaceSnapshot {
       localStorage.setItem(LOCAL_KEY, JSON.stringify(seed));
       return seed;
     }
-    const parsed = JSON.parse(raw) as WorkspaceSnapshot;
+    const parsed = JSON.parse(raw) as Partial<WorkspaceSnapshot> & { flashcards?: unknown };
     if (!parsed.subjects?.length) {
       return createSeedWorkspace();
     }
+    const seedProfile = createSeedWorkspace().profile;
+    const normalizedTheme: 'light' | 'dark' = parsed.profile?.theme === 'dark' ? 'dark' : 'light';
+    const normalizedProfile: UserProfile = {
+      ...seedProfile,
+      ...(parsed.profile || {}),
+      theme: normalizedTheme,
+    };
     const repairedNotes = repairStackedCopyTitles(Array.isArray(parsed.notes) ? parsed.notes : []);
-    if (repairedNotes !== parsed.notes) {
-      const cleaned = { ...parsed, notes: repairedNotes };
+    const rawLogs = Array.isArray(parsed.studyLogs) ? parsed.studyLogs : [];
+    const normalizedLogs: StudyLog[] = rawLogs.map((l) => ({
+      ...l,
+      activityType:
+        l.activityType === 'notes' ||
+        l.activityType === 'quiz' ||
+        l.activityType === 'feynman' ||
+        l.activityType === 'exam' ||
+        l.activityType === 'pomodoro'
+          ? l.activityType
+          : 'quiz',
+    }));
+    const cleaned: WorkspaceSnapshot = {
+      profile: normalizedProfile,
+      subjects: parsed.subjects,
+      notes: repairedNotes,
+      quizAttempts: Array.isArray(parsed.quizAttempts) ? parsed.quizAttempts : [],
+      studyLogs: normalizedLogs,
+    };
+    const needsRepair =
+      repairedNotes !== parsed.notes ||
+      !parsed.profile ||
+      parsed.profile.theme !== normalizedTheme ||
+      'flashcards' in parsed;
+    if (needsRepair) {
       localStorage.setItem(LOCAL_KEY, JSON.stringify(cleaned));
-      return cleaned;
     }
-    return parsed;
+    return cleaned;
   } catch {
     return createSeedWorkspace();
   }
@@ -102,13 +130,18 @@ async function authedFetch(
   token: string,
   options: RequestInit = {},
 ): Promise<Response> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
+    ...((options.headers as Record<string, string> | undefined) || {}),
+  };
+  if (token && token !== 'cookie-session') {
+    headers.Authorization = `Bearer ${token}`;
+  }
   return fetch(url, {
     ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-      ...(options.headers || {}),
-    },
+    credentials: 'include',
+    headers,
   });
 }
 
@@ -124,7 +157,7 @@ export const cloudWorkspaceApi = {
     const res = await authedFetch('/api/workspace', token);
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || 'Could not sync workspace from Cloud SQL.');
+      throw new Error(err.error || 'Could not sync workspace with your account.');
     }
     return (await res.json()) as WorkspaceSnapshot;
   },
@@ -159,14 +192,6 @@ export const cloudWorkspaceApi = {
     await assertCloudOk(res, 'Failed to delete note in cloud.');
   },
 
-  async saveFlashcards(token: string, cards: Flashcard[]) {
-    const res = await authedFetch('/api/workspace/flashcards', token, {
-      method: 'PUT',
-      body: JSON.stringify({ cards }),
-    });
-    await assertCloudOk(res, 'Failed to save flashcards to cloud.');
-  },
-
   async recordQuizAttempt(token: string, attempt: QuizAttempt) {
     const res = await authedFetch('/api/workspace/quiz-attempts', token, {
       method: 'POST',
@@ -191,54 +216,6 @@ export const cloudWorkspaceApi = {
     await assertCloudOk(res, 'Failed to update profile progress.');
   },
 };
-
-/**
- * SuperMemo-2 (SM-2) spaced-repetition scheduler.
- * rating: 'again' (1) | 'hard' (3) | 'good' (4) | 'easy' (5)
- */
-export function scheduleSM2(
-  card: Flashcard,
-  rating: 'again' | 'hard' | 'good' | 'easy',
-): Flashcard {
-  const qualityMap = { again: 1, hard: 3, good: 4, easy: 5 };
-  const q = qualityMap[rating];
-
-  let easeFactor = card.easeFactor;
-  let repetitions = card.repetitions;
-  let intervalDays = card.intervalDays;
-  let lapses = card.lapses;
-
-  if (q < 3) {
-    repetitions = 0;
-    intervalDays = 1;
-    lapses += 1;
-  } else {
-    if (repetitions === 0) {
-      intervalDays = 1;
-    } else if (repetitions === 1) {
-      intervalDays = 6;
-    } else {
-      intervalDays = Math.round(intervalDays * easeFactor);
-    }
-    if (rating === 'hard') intervalDays = Math.max(1, Math.round(intervalDays * 0.8));
-    if (rating === 'easy') intervalDays = Math.round(intervalDays * 1.3);
-    repetitions += 1;
-  }
-
-  easeFactor = Math.max(1.3, easeFactor + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02)));
-
-  const next = new Date();
-  next.setDate(next.getDate() + intervalDays);
-
-  return {
-    ...card,
-    easeFactor: Number(easeFactor.toFixed(2)),
-    intervalDays,
-    repetitions,
-    lapses,
-    nextReviewAt: next.toISOString().slice(0, 10),
-  };
-}
 
 /**
  * Serializes note(s) into grounded plain text based on selected AI scope.
@@ -299,25 +276,17 @@ export function exportNoteToMarkdown(note: Note): string {
   return lines.join('\n');
 }
 
-export function exportFlashcardsToAnkiCsv(cards: Flashcard[]): string {
-  const esc = (s: string) => `"${s.replace(/"/g, '""')}"`;
-  const rows = cards.map((c) => `${esc(c.front)},${esc(c.back)},${esc(c.subtopic)}`);
-  return ['"Front","Back","Tag"', ...rows].join('\n');
-}
-
 export interface SharedStudyBundle {
   version: 1;
   sharedAt: string;
   note: Note;
-  flashcards: Flashcard[];
 }
 
-export function encodeSharedBundle(note: Note, flashcards: Flashcard[]): string {
+export function encodeSharedBundle(note: Note): string {
   const payload: SharedStudyBundle = {
     version: 1,
     sharedAt: new Date().toISOString(),
     note,
-    flashcards,
   };
   const json = JSON.stringify(payload);
   const bytes = new TextEncoder().encode(json);
@@ -348,7 +317,6 @@ export function decodeSharedBundle(encoded: string): SharedStudyBundle | null {
       version: 1,
       sharedAt: typeof parsed.sharedAt === 'string' ? parsed.sharedAt : new Date().toISOString(),
       note: parsed.note,
-      flashcards: Array.isArray(parsed.flashcards) ? parsed.flashcards : [],
     };
   } catch {
     return null;
@@ -427,12 +395,10 @@ export interface WeakTopicMetric {
   subjectId: string;
   weaknessScore: number; // 0-100 higher = needs urgent revision
   missedInQuizzes: number;
-  cardLapses: number;
 }
 
 export function computeWeakSpots(
   subjectId: string | null,
-  flashcards: Flashcard[],
   quizAttempts: QuizAttempt[],
 ): WeakTopicMetric[] {
   const map = new Map<string, WeakTopicMetric>();
@@ -446,7 +412,6 @@ export function computeWeakSpots(
         subjectId: sid,
         weaknessScore: 0,
         missedInQuizzes: 0,
-        cardLapses: 0,
       };
       map.set(key, entry);
     }
@@ -458,16 +423,7 @@ export function computeWeakSpots(
     for (const st of qa.missedSubtopics) {
       const entry = ensure(st, qa.subjectId);
       entry.missedInQuizzes += 1;
-      entry.weaknessScore = Math.min(100, entry.weaknessScore + 34);
-    }
-  }
-
-  for (const fc of flashcards) {
-    if (subjectId && fc.subjectId !== subjectId) continue;
-    if (fc.lapses > 0 || fc.easeFactor < 2.2) {
-      const entry = ensure(fc.subtopic, fc.subjectId);
-      entry.cardLapses += fc.lapses;
-      entry.weaknessScore = Math.min(100, entry.weaknessScore + fc.lapses * 22 + (fc.easeFactor < 2.2 ? 18 : 0));
+      entry.weaknessScore = Math.min(100, entry.weaknessScore + 38);
     }
   }
 
@@ -513,7 +469,7 @@ export function buildAdaptiveExamSchedule(
         priority: 'Timed Simulation',
         tasks: [
           'Review One-Page Cram Sheet & Formula Vault (25m)',
-          'Complete 10-card due SM-2 review only',
+          'Take one short 5-question warm-up quiz to lock in recall',
           'Early sleep for memory consolidation',
         ],
       });
@@ -537,12 +493,12 @@ export function buildAdaptiveExamSchedule(
         priority: pick.urgent ? 'Urgent Weak Spot' : 'Active Recall',
         tasks: pick.urgent
           ? [
-              `Feynman Mode: teach "${pick.topic}" until Clarity >= 85%`,
-              'Drill missed MCQs in Retry Wrong Answers mode',
-              'Clear due SM-2 flashcards for this subtopic',
+              `Teach to Learn: explain "${pick.topic}" until Clarity >= 85%`,
+              'Drill missed questions in Retry Wrong Answers quiz mode',
+              'Review key formulas & edge cases in your Formula Vault',
             ]
           : [
-              `Generate Cornell Notes + Concept Map for "${pick.topic}"`,
+              `Generate Structured Summary + Concept Map for "${pick.topic}"`,
               'Complete a 5-question mixed-format quiz (medium/hard)',
             ],
       });

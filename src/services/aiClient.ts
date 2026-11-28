@@ -69,41 +69,58 @@ export const aiClient = {
       signal?: AbortSignal;
     },
   ): Promise<void> {
-    const res = await fetch('/api/ai/chat/stream', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal: options.signal,
-    });
+    const streamController = new AbortController();
+    let timedOut = false;
 
-    if (!res.ok) {
-      const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.error || `AI stream failed (${res.status})`);
-    }
-    if (!res.body) {
-      throw new Error('Streaming response body unavailable.');
+    const onCallerAbort = () => streamController.abort();
+    if (options.signal) {
+      if (options.signal.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      options.signal.addEventListener('abort', onCallerAbort, { once: true });
     }
 
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
+    let inactivityTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
+    const resetInactivityTimer = () => {
+      if (inactivityTimer !== null) globalThis.clearTimeout(inactivityTimer);
+      inactivityTimer = globalThis.setTimeout(() => {
+        timedOut = true;
+        streamController.abort();
+      }, 50000);
+    };
+    resetInactivityTimer();
 
+    let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
     try {
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
+      const res = await fetch('/api/ai/chat/stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: streamController.signal,
+      });
 
-        const frames = buffer.split('\n\n');
-        buffer = frames.pop() ?? '';
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || `AI chat returned an error (${res.status}).`);
+      }
+      if (!res.body) {
+        throw new Error('Streaming response body unavailable.');
+      }
 
-        for (const frame of frames) {
-          const line = frame
-            .split('\n')
-            .find((l) => l.startsWith('data:'));
-          if (!line) continue;
-          const jsonStr = line.slice(5).trim();
-          if (!jsonStr) continue;
+      reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let receivedAnyContent = false;
+
+      const processFrame = (frame: string): boolean => {
+        const dataLines = frame
+          .split(/\r?\n/)
+          .filter((l) => l.startsWith('data:'))
+          .map((l) => l.slice(5).trim())
+          .filter(Boolean);
+        if (dataLines.length === 0) return false;
+
+        for (const jsonStr of dataLines) {
           let parsed: {
             delta?: string;
             sources?: GroundedWebSource[];
@@ -111,12 +128,7 @@ export const aiClient = {
             error?: string;
           };
           try {
-            parsed = JSON.parse(jsonStr) as {
-              delta?: string;
-              sources?: GroundedWebSource[];
-              done?: boolean;
-              error?: string;
-            };
+            parsed = JSON.parse(jsonStr);
           } catch {
             continue;
           }
@@ -124,21 +136,71 @@ export const aiClient = {
             throw new Error(parsed.error);
           }
           if (parsed.delta) {
+            receivedAnyContent = true;
             options.onDelta(parsed.delta);
           }
           if (Array.isArray(parsed.sources) && parsed.sources.length > 0) {
             options.onSources?.(parsed.sources);
           }
           if (parsed.done) {
+            return true;
+          }
+        }
+        return false;
+      };
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        resetInactivityTimer();
+        buffer += decoder.decode(value, { stream: true });
+
+        const frames = buffer.split(/\r?\n\r?\n/);
+        buffer = frames.pop() ?? '';
+
+        for (const frame of frames) {
+          if (processFrame(frame)) {
+            if (!receivedAnyContent) {
+              throw new Error('The AI returned an empty response. Click Retry to try again.');
+            }
             return;
           }
         }
       }
+
+      const tail = buffer + decoder.decode();
+      if (tail.trim()) {
+        processFrame(tail);
+      }
+
+      if (!receivedAnyContent) {
+        throw new Error('The AI returned an empty response. Click Retry to try again.');
+      }
+    } catch (err: unknown) {
+      if (timedOut) {
+        throw new Error('Response timed out — please click Retry.');
+      }
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw err;
+      }
+      if (err instanceof Error && err.name === 'AbortError') {
+        throw err;
+      }
+      if (err instanceof TypeError) {
+        throw new Error('Could not reach the study server. Check your connection and try again.');
+      }
+      throw err;
     } finally {
-      try {
-        reader.releaseLock();
-      } catch {
-        // Ignore already-released reader
+      if (inactivityTimer !== null) globalThis.clearTimeout(inactivityTimer);
+      if (options.signal) {
+        options.signal.removeEventListener('abort', onCallerAbort);
+      }
+      if (reader) {
+        try {
+          reader.releaseLock();
+        } catch {
+          // Ignore already-released reader
+        }
       }
     }
   },
@@ -151,7 +213,6 @@ export const aiClient = {
   }) =>
     postAi<{
       result: string;
-      flashcard?: { front: string; back: string; subtopic: string };
     }>('inline', payload),
 
   summarize: (payload: { context: string; mode: SummaryMode }) =>
@@ -163,11 +224,6 @@ export const aiClient = {
     difficulty: 'easy' | 'medium' | 'hard';
     questionTypes: string[];
   }) => postAi<{ questions: QuizQuestion[] }>('quiz', payload),
-
-  generateFlashcards: (payload: { context: string; count: number }) =>
-    postAi<{
-      cards: Array<{ cardType: 'basic' | 'cloze'; front: string; back: string; subtopic: string }>;
-    }>('flashcards', payload),
 
   generateConceptGraph: (payload: { context: string }) =>
     postAi<ConceptGraphData>('mindmap', payload),

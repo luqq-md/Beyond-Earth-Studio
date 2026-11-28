@@ -54,25 +54,30 @@ export const StudyAtmosphere = memo(function StudyAtmosphere({
             className="absolute inset-0"
           >
             {/* Soft sunlit alpine sky canopy */}
-            <div className="be-ambient-drift absolute -top-40 left-[6%] w-[860px] h-[480px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(56,189,248,0.22)_0%,rgba(56,189,248,0.07)_45%,transparent_72%)] dark:bg-[radial-gradient(ellipse_at_center,rgba(56,189,248,0.13)_0%,rgba(56,189,248,0.04)_45%,transparent_72%)]" />
+            <div className="be-ambient-drift absolute -top-40 left-[6%] w-[880px] h-[500px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(56,189,248,0.22)_0%,rgba(56,189,248,0.075)_45%,transparent_72%)] dark:bg-[radial-gradient(ellipse_at_center,rgba(56,189,248,0.14)_0%,rgba(56,189,248,0.045)_45%,transparent_72%)]" />
             {/* Fresh emerald meadow mist along the horizon */}
-            <div className="absolute -bottom-40 right-[4%] w-[840px] h-[460px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(63,158,20,0.18)_0%,rgba(63,158,20,0.05)_45%,transparent_72%)] dark:bg-[radial-gradient(ellipse_at_center,rgba(128,255,59,0.11)_0%,rgba(128,255,59,0.035)_45%,transparent_72%)]" />
-            {/* Delicate architectural alpine ridge contour lines along lower horizon */}
+            <div className="absolute -bottom-40 right-[4%] w-[860px] h-[480px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(63,158,20,0.19)_0%,rgba(63,158,20,0.055)_45%,transparent_72%)] dark:bg-[radial-gradient(ellipse_at_center,rgba(128,255,59,0.12)_0%,rgba(128,255,59,0.04)_45%,transparent_72%)]" />
+            {/* Layered alpine mountain ridge silhouettes + elevation contour lines */}
             <svg
-              viewBox="0 0 1440 280"
+              viewBox="0 0 1440 300"
               preserveAspectRatio="none"
-              className="absolute inset-x-0 bottom-0 w-full h-44 sm:h-56 text-sky-900/[0.065] dark:text-emerald-300/[0.08]"
+              className="absolute inset-x-0 bottom-0 w-full h-48 sm:h-60 text-sky-900/[0.06] dark:text-emerald-300/[0.075]"
               fill="none"
             >
               <path
-                d="M0 210 Q 220 120 440 170 T 940 135 T 1440 185 L 1440 280 L 0 280 Z"
+                d="M0 198 L 195 124 L 370 172 L 590 96 L 830 162 L 1075 108 L 1280 158 L 1440 132 L 1440 300 L 0 300 Z"
+                fill="currentColor"
+                opacity="0.55"
+              />
+              <path
+                d="M0 226 Q 230 138 450 184 T 950 148 T 1440 196 L 1440 300 L 0 300 Z"
                 fill="currentColor"
               />
               <path
-                d="M0 235 Q 280 165 560 205 T 1120 175 T 1440 215"
+                d="M0 248 Q 290 178 580 216 T 1140 186 T 1440 224"
                 stroke="currentColor"
-                strokeWidth="1.5"
-                opacity="0.9"
+                strokeWidth="1.4"
+                opacity="0.95"
               />
             </svg>
           </motion.div>
@@ -88,27 +93,28 @@ export const StudyAtmosphere = memo(function StudyAtmosphere({
             className="absolute inset-0"
           >
             {/* Warm golden desk-lamp radiance */}
-            <div className="be-ambient-drift absolute -top-32 right-[10%] w-[820px] h-[520px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(245,158,11,0.22)_0%,rgba(245,158,11,0.07)_46%,transparent_72%)] dark:bg-[radial-gradient(ellipse_at_center,rgba(245,158,11,0.14)_0%,rgba(245,158,11,0.045)_46%,transparent_72%)]" />
+            <div className="be-ambient-drift absolute -top-32 right-[10%] w-[860px] h-[540px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(245,158,11,0.23)_0%,rgba(245,158,11,0.075)_46%,transparent_72%)] dark:bg-[radial-gradient(ellipse_at_center,rgba(245,158,11,0.16)_0%,rgba(245,158,11,0.05)_46%,transparent_72%)]" />
             {/* Subtle parchment warmth along bottom left */}
-            <div className="absolute -bottom-36 left-[8%] w-[760px] h-[440px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(217,119,6,0.14)_0%,rgba(217,119,6,0.04)_46%,transparent_72%)] dark:bg-[radial-gradient(ellipse_at_center,rgba(180,83,9,0.11)_0%,rgba(180,83,9,0.03)_46%,transparent_72%)]" />
-            {/* Minimalist reading-desk brass arch hairline */}
+            <div className="absolute -bottom-36 left-[6%] w-[780px] h-[460px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(217,119,6,0.15)_0%,rgba(217,119,6,0.045)_46%,transparent_72%)] dark:bg-[radial-gradient(ellipse_at_center,rgba(180,83,9,0.13)_0%,rgba(180,83,9,0.035)_46%,transparent_72%)]" />
+            {/* Minimalist reading-room arched skylight hairlines */}
             <svg
-              viewBox="0 0 1440 320"
+              viewBox="0 0 1440 340"
               preserveAspectRatio="none"
-              className="absolute inset-x-0 top-0 w-full h-56 text-amber-800/[0.06] dark:text-amber-300/[0.07]"
+              className="absolute inset-x-0 top-0 w-full h-60 text-amber-800/[0.065] dark:text-amber-300/[0.08]"
               fill="none"
             >
               <path
-                d="M160 0 Q 720 190 1280 0"
+                d="M120 0 Q 720 210 1320 0"
                 stroke="currentColor"
-                strokeWidth="1.25"
+                strokeWidth="1.3"
               />
               <path
-                d="M320 0 Q 720 135 1120 0"
+                d="M280 0 Q 720 150 1160 0"
                 stroke="currentColor"
-                strokeWidth="1"
+                strokeWidth="1.05"
                 strokeDasharray="4 8"
               />
+              <line x1="720" y1="0" x2="720" y2="105" stroke="currentColor" strokeWidth="1" opacity="0.65" />
             </svg>
           </motion.div>
         )}
@@ -123,14 +129,14 @@ export const StudyAtmosphere = memo(function StudyAtmosphere({
             className="absolute inset-0"
           >
             {/* Tranquil northern-lights emerald ribbon */}
-            <div className="be-ambient-drift absolute -top-44 left-[12%] w-[940px] h-[500px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(16,185,129,0.22)_0%,rgba(16,185,129,0.065)_46%,transparent_72%)] dark:bg-[radial-gradient(ellipse_at_center,rgba(128,255,59,0.14)_0%,rgba(16,185,129,0.05)_46%,transparent_72%)]" />
+            <div className="be-ambient-drift absolute -top-44 left-[10%] w-[980px] h-[520px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(16,185,129,0.23)_0%,rgba(16,185,129,0.07)_46%,transparent_72%)] dark:bg-[radial-gradient(ellipse_at_center,rgba(128,255,59,0.15)_0%,rgba(16,185,129,0.055)_46%,transparent_72%)]" />
             {/* Deep polar-night cyan depth */}
-            <div className="absolute -bottom-40 right-[8%] w-[860px] h-[480px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(14,165,233,0.18)_0%,rgba(14,165,233,0.05)_46%,transparent_72%)] dark:bg-[radial-gradient(ellipse_at_center,rgba(56,189,248,0.13)_0%,rgba(56,189,248,0.04)_46%,transparent_72%)]" />
-            {/* Subtle astronomical zenith orbital arcs */}
+            <div className="absolute -bottom-40 right-[6%] w-[900px] h-[500px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(14,165,233,0.19)_0%,rgba(14,165,233,0.055)_46%,transparent_72%)] dark:bg-[radial-gradient(ellipse_at_center,rgba(56,189,248,0.14)_0%,rgba(56,189,248,0.045)_46%,transparent_72%)]" />
+            {/* Subtle astronomical zenith orbital arcs + star ticks */}
             <svg
               viewBox="0 0 1440 360"
               preserveAspectRatio="none"
-              className="absolute inset-x-0 top-0 w-full h-64 text-teal-800/[0.065] dark:text-emerald-300/[0.09]"
+              className="absolute inset-x-0 top-0 w-full h-64 text-teal-800/[0.07] dark:text-emerald-300/[0.1]"
               fill="none"
             >
               <path
@@ -142,8 +148,12 @@ export const StudyAtmosphere = memo(function StudyAtmosphere({
                 d="M-40 300 Q 460 110 920 185 T 1520 110"
                 stroke="currentColor"
                 strokeWidth="1"
-                opacity="0.7"
+                opacity="0.72"
               />
+              <circle cx="290" cy="144" r="2.2" fill="currentColor" opacity="0.85" />
+              <circle cx="780" cy="126" r="2.6" fill="currentColor" opacity="0.9" />
+              <circle cx="1160" cy="118" r="2" fill="currentColor" opacity="0.75" />
+              <circle cx="520" cy="178" r="1.8" fill="currentColor" opacity="0.65" />
             </svg>
           </motion.div>
         )}

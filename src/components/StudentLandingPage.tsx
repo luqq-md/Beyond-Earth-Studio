@@ -9,9 +9,9 @@ import {
   CheckCircle2,
   ChevronRight,
   FileSpreadsheet,
+  GitBranch,
   Globe,
   GraduationCap,
-  Layers,
   Lightbulb,
   Menu,
   Mic,
@@ -20,11 +20,14 @@ import {
   X,
 } from 'lucide-react';
 import { SUBJECT_STARTER_PACKS, SubjectStarterPack } from '../data/starterPacks';
+import { useAuth } from '../context/AuthContext';
 import { haptics } from '../services/haptics';
 import type { CharacterSource } from '../types/hero';
 import type { CenterViewMode } from '../types/workspace';
 import { Hero3DCanvas } from './Hero3DCanvas';
+import { PWAInstallButton } from './PWAInstallButton';
 import { LatexBlock, RichMathText } from './workspace/LatexBlock';
+import { applyDocumentTheme } from '../utils/workspaceHelpers';
 
 const HERO_YETI_SOURCE: CharacterSource = {
   type: 'yeti',
@@ -36,9 +39,10 @@ interface StudentLandingPageProps {
     initialView?: CenterViewMode;
     starterPackId?: SubjectStarterPack['id'];
   }) => void;
+  onOpenAuth?: (mode: 'login' | 'signup') => void;
 }
 
-type PreviewTabId = 'notes' | 'solver' | 'flashcards' | 'cheatsheet';
+type PreviewTabId = 'notes' | 'solver' | 'quizmap' | 'cheatsheet';
 
 const DEMO_SOLVER_PROBLEMS = [
   {
@@ -96,24 +100,47 @@ const DEMO_EXPLAIN_ACTIONS = {
     label: 'Real-World Example',
     text: 'Engineers use this exact integral when computing total energy or signal response where a growing ramp ($t$) meets exponential decay ($e^{-t}$).',
   },
-  flashcard: {
-    label: 'Turn Into Flashcard',
-    text: 'Front: What does LIATE stand for when choosing $u$? · Back: Logarithmic, Inverse trig, Algebraic, Trigonometric, Exponential.',
+  quiz: {
+    label: 'Quick Self-Check',
+    text: 'Check: In $\\int x e^x\\,dx$, which factor becomes $u$ under LIATE? · Answer: $u = x$ (Algebraic comes before Exponential).',
   },
 };
 
-export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProps) {
+const DEMO_CONCEPT_NODES = [
+  {
+    id: 'bfs',
+    title: 'Breadth-First Search',
+    tag: 'O(V + E)',
+    condition: 'Unweighted graphs · O(V + E)',
+    summary: 'Uses a FIFO queue to explore level by level, guaranteeing the fewest edges from source to target.',
+    examTip: 'Pick BFS immediately whenever every edge has cost 1 or equal weight.',
+  },
+  {
+    id: 'dijkstra',
+    title: "Dijkstra's Algorithm",
+    tag: 'O((V+E) log V)',
+    condition: 'Weights ≥ 0 · O((V + E) log V)',
+    summary: 'Greedily pops the closest unsettled vertex from a min-priority queue and relaxes outgoing edges.',
+    examTip: 'Classic exam trap: Dijkstra fails if ANY edge has a negative weight.',
+  },
+  {
+    id: 'bellman',
+    title: 'Bellman-Ford',
+    tag: 'O(V · E)',
+    condition: 'Negative edges · O(V · E)',
+    summary: 'Relaxes every edge V - 1 times so negative-weight paths propagate reliably and negative cycles are caught.',
+    examTip: 'Run one extra V-th pass: if any distance still shrinks, a negative cycle exists.',
+  },
+] as const;
+
+export function StudentLandingPage({ onLaunchWorkspace, onOpenAuth }: StudentLandingPageProps) {
+  const { user } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [previewTab, setPreviewTab] = useState<PreviewTabId>('notes');
 
-  // Keep the light-themed landing page legible even if the user switched /workspace to Dark Mode
+  // Keep the light-themed landing page locked to bright mode without re-injecting dark on unmount
   useEffect(() => {
-    const root = document.documentElement;
-    const hadDark = root.classList.contains('dark');
-    if (hadDark) root.classList.remove('dark');
-    return () => {
-      if (hadDark) root.classList.add('dark');
-    };
+    applyDocumentTheme('light');
   }, []);
 
   // Interactive Demo 1: Smart Notes highlight-to-explain
@@ -124,8 +151,9 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
   const [revealedSteps, setRevealedSteps] = useState<number>(1);
   const [showHintOnly, setShowHintOnly] = useState<boolean>(true);
 
-  // Interactive Demo 3: Flashcards & Quiz
-  const [cardFlipped, setCardFlipped] = useState(false);
+  // Interactive Demo 3: Concept Maps & Self-Check Quiz
+  const [selectedConceptId, setSelectedConceptId] =
+    useState<(typeof DEMO_CONCEPT_NODES)[number]['id']>('dijkstra');
   const [quizChoice, setQuizChoice] = useState<string | null>(null);
 
   // Interactive Demo 4: Study Plan checklist
@@ -147,8 +175,8 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
       {/* =====================================================================
        * CLEAN 3-ZONE TOP NAVIGATION BAR (Strict Top Bar Contract)
        * ===================================================================== */}
-      <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-[#DCE3EC]">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-3 md:gap-8">
+      <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-[#DCE3EC] pt-safe">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
           {/* Zone 1: Single-line Brand Wordmark */}
           <a
             href="#top"
@@ -157,10 +185,10 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
             Beyond Earth Study
           </a>
 
-          {/* Zone 2: 4 Concise Single-Line Text Links */}
+          {/* Zone 2: 4 Concise Single-Line Text Links (shown at >=1024px so 768px portrait tablets never crowd or clip) */}
           <nav
             aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600"
+            className="hidden lg:flex items-center gap-6 xl:gap-7 text-sm font-medium text-slate-600"
           >
             <a
               href="#try-it-live"
@@ -188,30 +216,61 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
             </a>
           </nav>
 
-          {/* Zone 3: 1 Primary Action + Mobile Menu Trigger */}
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => onLaunchWorkspace()}
-              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg bg-[#3F9E14] hover:bg-[#348710] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <span className="hidden sm:inline">Open Study Workspace</span>
-              <span className="sm:hidden">Open App</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
+          {/* Zone 3: Account Auth / Primary Action + Install + Mobile Menu Trigger */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="hidden sm:flex">
+              <PWAInstallButton variant="header" />
+            </div>
+            {user ? (
+              <>
+                <span className="hidden lg:inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 whitespace-nowrap max-w-[150px] truncate">
+                  <span className="w-6 h-6 rounded-full bg-[#3F9E14]/15 text-[#2E7A0D] text-[10px] font-bold inline-flex items-center justify-center shrink-0">
+                    {(user.displayName || user.email || 'S')[0].toUpperCase()}
+                  </span>
+                  <span className="truncate">{user.displayName}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onLaunchWorkspace()}
+                  className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg bg-[#3F9E14] hover:bg-[#348710] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span className="hidden sm:inline">Open Workspace</span>
+                  <span className="sm:hidden">Workspace</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onOpenAuth?.('login')}
+                  className="inline-flex items-center justify-center px-2.5 sm:px-3.5 py-2 rounded-lg border border-[#DCE3EC] bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Log In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenAuth?.('signup')}
+                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-4 py-2 rounded-lg bg-[#3F9E14] hover:bg-[#348710] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span>Sign Up</span>
+                  <ArrowRight className="w-4 h-4 hidden sm:inline" />
+                </button>
+              </>
+            )}
 
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
               aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-              className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg border border-[#DCE3EC] text-slate-700 cursor-pointer"
+              className="lg:hidden inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-lg border border-[#DCE3EC] text-slate-700 cursor-pointer shrink-0"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
         </div>
 
-        {/* Mobile Menu Dropdown */}
+        {/* Mobile / Portrait-Tablet Menu Dropdown */}
         <AnimatePresence>
           {mobileMenuOpen && (
             <motion.div
@@ -219,7 +278,7 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
               transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-              className="md:hidden overflow-hidden border-t border-[#DCE3EC] bg-white"
+              className="lg:hidden overflow-hidden border-t border-[#DCE3EC] bg-white"
             >
               <div className="px-5 py-3 space-y-1">
                 {[
@@ -237,6 +296,48 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
                     {link.label}
                   </a>
                 ))}
+                <div className="pt-2 mt-2 border-t border-[#DCE3EC] flex flex-wrap gap-2">
+                  {!user && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileMenuOpen(false);
+                          onOpenAuth?.('login');
+                        }}
+                        className="flex-1 py-2 px-3 rounded-lg border border-[#DCE3EC] text-xs font-semibold text-slate-800 cursor-pointer"
+                      >
+                        Log In
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileMenuOpen(false);
+                          onOpenAuth?.('signup');
+                        }}
+                        className="flex-1 py-2 px-3 rounded-lg bg-[#3F9E14] text-xs font-semibold text-white cursor-pointer"
+                      >
+                        Sign Up
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onLaunchWorkspace();
+                    }}
+                    className="w-full py-2 px-3 rounded-lg bg-slate-100 text-xs font-semibold text-slate-800 cursor-pointer"
+                  >
+                    Open Study Workspace
+                  </button>
+                  <div className="w-full">
+                    <PWAInstallButton
+                      variant="sidebar"
+                      onAction={() => setMobileMenuOpen(false)}
+                    />
+                  </div>
+                </div>
               </div>
             </motion.div>
           )}
@@ -279,8 +380,8 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
             </h1>
 
             <p className="text-base sm:text-[17px] text-slate-100/92 leading-relaxed max-w-lg">
-              Write or scan notes, solve hard math step by step, review smart flashcards, and build
-              a one-page cram sheet—designed so even complete beginners can start in seconds.
+              Write or scan notes, solve hard math step by step, test yourself with active quizzes,
+              and build a one-page cram sheet—designed so even complete beginners can start in seconds.
             </p>
 
             <div className="flex flex-wrap items-center gap-4 pt-1">
@@ -331,7 +432,7 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
        * INSTANT INTERACTIVE FEATURE PREVIEW (Click & Try Right Here!)
        * ===================================================================== */}
       <section id="try-it-live" className="max-w-[1280px] mx-auto px-5 sm:px-8 py-16 sm:py-20">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-8">
+        <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-6 mb-8">
           <div className="max-w-2xl">
             <p className="text-xs font-semibold text-[#3F9E14] mb-1.5">
               Interactive Preview
@@ -340,8 +441,8 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
               Click around and try how studying feels inside Beyond Earth
             </h2>
             <p className="text-sm sm:text-base text-slate-600 mt-2">
-              Zero setup needed. Test real math equations, step-by-step hints, cloze flashcards,
-              and a countdown study plan before you even open the workspace.
+              Zero setup needed. Test real math equations, step-by-step hints, interactive concept
+              maps, and a countdown study plan before you even open the workspace.
             </p>
           </div>
 
@@ -349,13 +450,13 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
           <div
             role="tablist"
             aria-label="Interactive feature preview tabs"
-            className="inline-flex max-w-full overflow-x-auto no-scrollbar gap-1 p-1 rounded-xl bg-white border border-[#DCE3EC] shadow-2xs"
+            className="inline-flex shrink-0 max-w-full overflow-x-auto no-scrollbar gap-1 p-1 rounded-xl bg-white border border-[#DCE3EC] shadow-2xs self-start xl:self-auto"
           >
             {(
               [
                 { id: 'notes', label: 'Smart Notes' },
                 { id: 'solver', label: 'Problem Solver' },
-                { id: 'flashcards', label: 'Cards & Quiz' },
+                { id: 'quizmap', label: 'Quizzes & Maps' },
                 { id: 'cheatsheet', label: 'Plan & Cheat Sheet' },
               ] as const
             ).map((tab) => {
@@ -611,31 +712,57 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
             </div>
           )}
 
-          {/* Preview Tab 3: Flashcards & Instant Quiz */}
-          {previewTab === 'flashcards' && (
+          {/* Preview Tab 3: Interactive Concept Maps & Instant Quiz */}
+          {previewTab === 'quizmap' && (
             <div className="grid lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[#E5ECF4]">
               <div className="lg:col-span-6 p-6 sm:p-8 space-y-4">
                 <div className="text-xs font-semibold text-slate-500">
-                  Interactive Cloze Flashcard · Click Card to Flip
+                  Interactive Concept Map · Click Any Node to Inspect
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setCardFlipped((f) => !f)}
-                  className="w-full min-h-[180px] p-6 rounded-xl border border-[#DCE3EC] bg-[#F8FAFC] hover:border-[#3F9E14] transition-colors text-left flex flex-col justify-between cursor-pointer"
-                >
-                  <span className="text-xs font-semibold text-[#3F9E14]">
-                    {cardFlipped ? 'Answer Revealed' : 'Question · Tap to reveal blank'}
-                  </span>
-                  <div className="text-base font-medium text-slate-900 leading-relaxed my-4">
-                    <RichMathText
-                      text="Glycolysis happens in the {{c1::cytosol}} and produces a net gain of {{c1::2 ATP}} per glucose molecule."
-                      clozeMode={cardFlipped ? 'reveal' : 'hide'}
-                    />
-                  </div>
-                  <span className="text-xs text-slate-500">
-                    {cardFlipped ? 'Click to hide again' : 'Click anywhere on card to flip'}
-                  </span>
-                </button>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {DEMO_CONCEPT_NODES.map((node) => {
+                    const active = selectedConceptId === node.id;
+                    return (
+                      <button
+                        key={node.id}
+                        type="button"
+                        onClick={() => {
+                          haptics.tap();
+                          setSelectedConceptId(node.id);
+                        }}
+                        className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                          active
+                            ? 'bg-[#ECFAE5] border-[#3F9E14] text-slate-950 shadow-2xs'
+                            : 'bg-[#F8FAFC] border-[#DCE3EC] text-slate-700 hover:border-slate-400'
+                        }`}
+                      >
+                        <div className="text-xs font-bold leading-snug">{node.title}</div>
+                        <div className="text-[10.5px] font-mono text-slate-500 mt-1 whitespace-nowrap">
+                          {node.tag}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                {(() => {
+                  const activeNode =
+                    DEMO_CONCEPT_NODES.find((n) => n.id === selectedConceptId) ||
+                    DEMO_CONCEPT_NODES[1];
+                  return (
+                    <div className="p-4 rounded-xl border border-[#DCE3EC] bg-[#F8FAFC] space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm font-bold text-slate-950">{activeNode.title}</span>
+                        <span className="text-[11px] font-mono text-[#2E7D10] font-semibold">
+                          {activeNode.condition}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-700 leading-relaxed">{activeNode.summary}</p>
+                      <p className="text-xs text-amber-800 bg-amber-50/90 px-3 py-2 rounded-lg">
+                        <strong>Exam Tip:</strong> {activeNode.examTip}
+                      </p>
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="lg:col-span-6 p-6 sm:p-8 bg-[#F8FAFC] space-y-4 flex flex-col justify-between">
@@ -707,7 +834,7 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
                   {[
                     { id: 't1', label: 'Review Integration by Parts & LIATE notes', mins: '25 min' },
                     { id: 't2', label: 'Solve 4 guided practice problems (Hint Mode)', mins: '40 min' },
-                    { id: 't3', label: 'Flip 10 due flashcards before sleep', mins: '25 min' },
+                    { id: 't3', label: 'Take a 5-question active-recall quiz before sleep', mins: '25 min' },
                   ].map((item) => (
                     <button
                       key={item.id}
@@ -877,12 +1004,11 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
               <div className="space-y-3">
                 <div className="text-xs font-semibold text-slate-500">03. Memorize &amp; Practice</div>
                 <h3 className="text-xl font-bold text-slate-950">
-                  Smart Flashcards, Quizzes &amp; Visual Concept Maps
+                  Active Quizzes, Teach-to-Learn &amp; Visual Concept Maps
                 </h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Turn any page into fill-in-the-blank flashcards with automatic spaced repetition,
-                  custom practice quizzes, interactive mind maps, and audio summaries you can listen
-                  to on the bus.
+                  Turn any page into targeted practice quizzes, interactive mind maps, Feynman
+                  teach-back critiques, and audio summaries you can listen to on the bus.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-semibold pt-3 border-t border-[#E5ECF4]">
@@ -891,7 +1017,7 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
                   onClick={() => onLaunchWorkspace({ initialView: 'feynman' })}
                   className="inline-flex items-center gap-1.5 text-[#3F9E14] hover:underline cursor-pointer"
                 >
-                  <Layers className="w-3.5 h-3.5" /> Try Teach-to-Learn Mode
+                  <GitBranch className="w-3.5 h-3.5" /> Try Teach-to-Learn Mode
                 </button>
                 <button
                   type="button"
@@ -957,7 +1083,7 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
           </h2>
           <p className="text-sm sm:text-base text-slate-600 mt-2">
             Don&apos;t have notes ready yet? Click any subject below to open the workspace pre-loaded
-            with formatted study notes, formulas, and flashcards you can test immediately.
+            with formatted study notes, formulas, and exam checklists you can test immediately.
           </p>
         </div>
 
@@ -1015,7 +1141,7 @@ export function StudentLandingPage({ onLaunchWorkspace }: StudentLandingPageProp
               },
               {
                 step: '03. Lock It In for Exam Day',
-                desc: 'Generate spaced-repetition flashcards, follow your daily countdown plan, and print a 1-page exam cheat sheet.',
+                desc: 'Test yourself with active-recall quizzes and mock exams, follow your daily countdown plan, and print a 1-page exam cheat sheet.',
               },
             ].map((item) => (
               <div key={item.step} className="space-y-2">

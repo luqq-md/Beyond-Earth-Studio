@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { BookOpen, Download, Layers, Link2, X } from 'lucide-react';
+import { BookOpen, Download, Link2, X } from 'lucide-react';
 import { decodeSharedBundle, SharedStudyBundle } from '../../services/workspaceStorage';
 import { LatexBlock, RichMathText } from './LatexBlock';
 import type { Subject } from '../../types/workspace';
@@ -106,7 +106,7 @@ export function SharedBundleModal({
             <div className="space-y-3">
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Paste a study-group share link copied from Beyond Earth Study Studio to preview and
-                import the note and its flashcards directly into your workspace.
+                import the note directly into your workspace.
               </p>
               <textarea
                 rows={3}
@@ -143,13 +143,6 @@ export function SharedBundleModal({
                       </span>
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span className="inline-flex items-center gap-1">
-                      <Layers className="w-3.5 h-3.5" />
-                      <span className="font-mono-tabular">
-                        {activeBundle.flashcards.length} flashcards
-                      </span>
-                    </span>
-                    <span aria-hidden="true">·</span>
                     <span>Folder: {activeBundle.note.folder}</span>
                   </div>
                 </div>
@@ -181,32 +174,6 @@ export function SharedBundleModal({
                   </div>
                 ))}
               </div>
-
-              {activeBundle.flashcards.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                    Included SM-2 Flashcards ({activeBundle.flashcards.length})
-                  </div>
-                  <div className="grid sm:grid-cols-2 gap-2">
-                    {activeBundle.flashcards.slice(0, 4).map((fc) => (
-                      <div
-                        key={fc.id}
-                        className="p-2.5 rounded-lg bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#222C3E] text-xs"
-                      >
-                        <div className="font-medium text-slate-900 dark:text-white line-clamp-2">
-                          <RichMathText
-                            text={fc.front}
-                            clozeMode={fc.cardType === 'cloze' ? 'hide' : 'plain'}
-                          />
-                        </div>
-                        <div className="text-[11px] text-slate-500 mt-1 truncate">
-                          {fc.subtopic}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
             </>
           )}
         </div>
@@ -248,7 +215,7 @@ export function SharedBundleModal({
                 className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#3F9E14] dark:bg-[#80FF3B] text-white dark:text-zinc-950 text-xs font-semibold cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Import Note &amp; Cards</span>
+                <span>Import Study Note</span>
               </button>
             </div>
           </div>

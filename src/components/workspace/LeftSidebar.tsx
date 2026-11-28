@@ -23,16 +23,19 @@ import {
   Pencil,
   Plus,
   Search,
+  Settings,
   Star,
   Target,
   Trash2,
   TrendingUp,
   Upload,
+  UserPlus,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { haptics } from '../../services/haptics';
 import type { CenterViewMode, Note, Subject } from '../../types/workspace';
+import { PWAInstallButton } from '../PWAInstallButton';
 
 interface LeftSidebarProps {
   subjects: Subject[];
@@ -61,6 +64,8 @@ interface LeftSidebarProps {
   onOpenShareImport: () => void;
   onOpenStarterPacks: () => void;
   onOpenTrash: () => void;
+  onOpenAuth?: (mode: 'login' | 'signup') => void;
+  onOpenAccountSettings?: () => void;
   onBackToHero: () => void;
 }
 
@@ -100,9 +105,11 @@ export const LeftSidebar = memo(function LeftSidebar({
   onOpenShareImport,
   onOpenStarterPacks,
   onOpenTrash,
+  onOpenAuth,
+  onOpenAccountSettings,
   onBackToHero,
 }: LeftSidebarProps) {
-  const { user, signInWithGoogle, signOutUser, authError } = useAuth();
+  const { user, loading: authLoading, signOutUser } = useAuth();
   const [expandedSubjects, setExpandedSubjects] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(subjects.map((s) => [s.id, true])),
   );
@@ -197,7 +204,7 @@ export const LeftSidebar = memo(function LeftSidebar({
           label: 'Study Planner',
           hint: 'Adaptive daily countdown & weak spots',
           icon: Target,
-          meta: weakSpotCount > 0 ? `${weakSpotCount} due` : undefined,
+          meta: weakSpotCount > 0 ? `${weakSpotCount} focus` : undefined,
         },
         { id: 'vault', label: 'Formula Vault', hint: 'Auto-collected equations, code & dates', icon: Library },
         { id: 'rubric-checker', label: 'Essay Grader', hint: 'Check drafts against teacher rubrics', icon: ClipboardCheck },
@@ -208,7 +215,7 @@ export const LeftSidebar = memo(function LeftSidebar({
 
   return (
     <aside
-      className={`no-print w-[240px] max-w-[84vw] shrink-0 h-full flex flex-col border-r border-[#DCE3EC] dark:border-[#1E2738] select-none overflow-hidden ${
+      className={`no-print w-[240px] max-w-[84vw] shrink-0 h-full flex flex-col border-r border-[#DCE3EC] dark:border-[#1E2738] select-none overflow-clip ${
         isDrawer
           ? 'bg-[var(--be-env-drawer)]'
           : 'bg-[var(--be-env-sidebar)]'
@@ -885,41 +892,110 @@ export const LeftSidebar = memo(function LeftSidebar({
         </button>
       </div>
 
-      {/* Footer: Google Sign-In Cloud Sync Row */}
-      <div className="p-2.5 border-t border-[#DCE3EC] dark:border-[#1E2738] bg-[#EBF0F7] dark:bg-[#0A0F17]">
-        {authError && (
-          <p className="text-[11px] text-red-600 dark:text-red-400 mb-1 leading-snug">
-            {authError}
-          </p>
-        )}
-        {user ? (
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                {user.displayName || 'Signed In'}
-              </div>
-              <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                {user.email}
-              </div>
-            </div>
+      {/* Footer: Official Account & Cloud Sync Row + In-App PWA Install */}
+      <div className="p-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] border-t border-[#DCE3EC] dark:border-[#1E2738] bg-[#EBF0F7] dark:bg-[#0A0F17] space-y-2">
+        <PWAInstallButton variant="sidebar" onAction={onCloseDrawer} />
+        {authLoading ? (
+          <div className="flex items-center gap-2 px-1 py-1 text-xs text-slate-500 dark:text-slate-400">
+            <span className="w-6 h-6 rounded-lg bg-slate-200 dark:bg-slate-800 animate-pulse shrink-0" />
+            <span className="truncate">Checking account...</span>
+          </div>
+        ) : user ? (
+          <div className="flex items-center justify-between gap-1.5">
             <button
               type="button"
-              onClick={() => void signOutUser()}
-              title="Sign out"
-              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-white dark:hover:bg-[#182233] cursor-pointer shrink-0"
+              onClick={() => {
+                haptics.tap();
+                onOpenAccountSettings?.();
+                onCloseDrawer?.();
+              }}
+              title="Open account settings"
+              className="min-w-0 flex-1 flex items-center gap-2 p-1 -m-1 rounded-lg hover:bg-white/80 dark:hover:bg-[#141C29] transition-colors text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
             >
-              <LogOut className="w-3.5 h-3.5" />
+              {user.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt={user.displayName}
+                  className="w-7 h-7 rounded-lg object-cover shrink-0 border border-[#DCE3EC] dark:border-[#243044]"
+                />
+              ) : (
+                <span className="w-7 h-7 rounded-lg bg-[#3F9E14]/15 dark:bg-[#80FF3B]/15 text-[#2E7A0D] dark:text-[#80FF3B] text-[11px] font-bold flex items-center justify-center shrink-0">
+                  {(user.displayName || user.email || 'S')
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((p) => p[0]?.toUpperCase() || '')
+                    .join('')}
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                  {user.displayName || 'Student'}
+                </div>
+                <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                  {user.email}
+                </div>
+              </div>
             </button>
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  haptics.tap();
+                  onOpenAccountSettings?.();
+                  onCloseDrawer?.();
+                }}
+                title="Account settings"
+                aria-label="Account settings"
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-white dark:hover:bg-[#182233] transition-colors cursor-pointer"
+              >
+                <Settings className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  haptics.tap();
+                  void signOutUser();
+                }}
+                title="Sign out"
+                aria-label="Sign out"
+                className="p-1.5 rounded-lg text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 hover:bg-white dark:hover:bg-[#182233] transition-colors cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={() => void signInWithGoogle()}
-            className="w-full inline-flex items-center justify-center gap-2 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#243044] text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#1B2536] transition-colors cursor-pointer"
-          >
-            <LogIn className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B]" />
-            <span>Sign in with Google</span>
-          </button>
+          <div className="space-y-1.5">
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  haptics.tap();
+                  onOpenAuth?.('login');
+                  onCloseDrawer?.();
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg bg-white dark:bg-[#141C29] border border-[#DCE3EC] dark:border-[#243044] text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#1B2536] transition-colors cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B]" />
+                <span>Log In</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  haptics.tap();
+                  onOpenAuth?.('signup');
+                  onCloseDrawer?.();
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg bg-[#3F9E14] hover:bg-[#348710] text-white text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Sign Up</span>
+              </button>
+            </div>
+            <p className="text-[10px] text-center text-slate-500 dark:text-slate-400 leading-tight">
+              Sync notes &amp; progress to your account
+            </p>
+          </div>
         )}
       </div>
     </aside>

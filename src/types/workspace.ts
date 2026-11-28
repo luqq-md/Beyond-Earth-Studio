@@ -51,21 +51,6 @@ export interface Subject {
   syllabus: string;
 }
 
-export interface Flashcard {
-  id: string;
-  subjectId: string;
-  noteId: string;
-  cardType: 'basic' | 'cloze';
-  front: string;
-  back: string;
-  subtopic: string;
-  easeFactor: number;
-  intervalDays: number;
-  repetitions: number;
-  lapses: number;
-  nextReviewAt: string;
-}
-
 export type QuizQuestionType = 'mcq' | 'true-false' | 'fill-blank' | 'assertion-reason';
 
 export interface QuizQuestion {
@@ -94,7 +79,7 @@ export interface StudyLog {
   date: string; // YYYY-MM-DD
   minutes: number;
   xpEarned: number;
-  activityType: 'pomodoro' | 'quiz' | 'flashcards' | 'feynman' | 'exam' | 'notes';
+  activityType: 'pomodoro' | 'quiz' | 'feynman' | 'exam' | 'notes';
 }
 
 export interface UserProfile {
@@ -111,7 +96,6 @@ export interface WorkspaceSnapshot {
   profile: UserProfile;
   subjects: Subject[];
   notes: Note[];
-  flashcards: Flashcard[];
   quizAttempts: QuizAttempt[];
   studyLogs: StudyLog[];
 }
@@ -132,7 +116,6 @@ export type StudioTabId =
   | 'chat'
   | 'summary'
   | 'quiz'
-  | 'flashcards'
   | 'mindmap'
   | 'audio';
 
@@ -183,7 +166,6 @@ export interface ResearchResult {
 
 export interface TrashedNoteEntry {
   note: Note;
-  flashcards: Flashcard[];
   deletedAt: string;
 }
 
@@ -262,7 +244,7 @@ export interface StudyPlanTask {
   id: string;
   label: string;
   durationMinutes: number;
-  activity: 'review' | 'practice' | 'flashcards' | 'mock' | 'rest';
+  activity: 'review' | 'practice' | 'quiz' | 'mock' | 'rest';
 }
 
 export interface StudyPlanDay {

@@ -2,30 +2,42 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addTableColumn,
+  clampStudioWidth,
+  computeHorizontalScrollTarget,
   computeQuizProgress,
+  computeVerticalScrollTarget,
   computeWorkspaceLayoutMode,
+  countWords,
   cycleListIndex,
   estimateTextareaRows,
   evaluateSessionChecklist,
   filterSlashCommands,
+  formatCheatSheetAsMarkdown,
+  formatNoteAsPlainText,
   formatTimerClock,
   getDefaultPaneState,
+  getStudioWidthBounds,
+  getThemeColorScheme,
   isInteractiveClickElement,
+  isSubmitShortcut,
   pickNextActiveNoteId,
   pruneActivePulses,
   removeTableRow,
   resolveSavedTheme,
   sanitizeTagInput,
   shouldSkipSplash,
+  STUDIO_DEFAULT_WIDTH,
+  STUDIO_MAX_WIDTH,
+  STUDIO_MIN_WIDTH,
 } from './workspaceHelpers';
 import {
+  computeWeakSpots,
   decodeSharedBundle,
   encodeSharedBundle,
   getSmartDuplicateTitle,
-  scheduleSM2,
   stripCopySuffix,
 } from '../services/workspaceStorage';
-import type { Flashcard, Note } from '../types/workspace';
+import type { Note, QuizAttempt } from '../types/workspace';
 
 describe('workspaceHelpers', () => {
   it('cycleListIndex wraps forward and backward cleanly', () => {
@@ -72,21 +84,20 @@ describe('workspaceHelpers', () => {
     const fresh = evaluateSessionChecklist({
       editedOrCreatedNoteThisSession: false,
       usedAiOrResearchThisSession: false,
-      reviewedFlashcardThisSession: false,
+      usedSummaryOrMapThisSession: false,
       completedQuizOrExamThisSession: false,
-      dueCardsCount: 4,
       noteCount: 3,
     });
     assert.equal(fresh.completed, 0);
     assert.equal(fresh.total, 4);
-    assert.match(fresh.items[2].subtitle, /4 flashcards due/);
+    assert.equal(fresh.items[2].id, 'step-summary');
+    assert.match(fresh.items[2].subtitle, /Summary or interactive Concept Map/i);
 
     const active = evaluateSessionChecklist({
       editedOrCreatedNoteThisSession: true,
       usedAiOrResearchThisSession: true,
-      reviewedFlashcardThisSession: false,
+      usedSummaryOrMapThisSession: false,
       completedQuizOrExamThisSession: true,
-      dueCardsCount: 0,
       noteCount: 4,
     });
     assert.equal(active.completed, 3);
@@ -155,6 +166,8 @@ describe('workspaceHelpers', () => {
     assert.equal(resolveSavedTheme('not-json', true), 'dark');
     assert.equal(resolveSavedTheme(null, false), 'light');
     assert.equal(resolveSavedTheme(JSON.stringify({ profile: { theme: 'invalid' } }), true), 'dark');
+    assert.equal(getThemeColorScheme('light'), 'only light');
+    assert.equal(getThemeColorScheme('dark'), 'dark');
   });
 
   it('isInteractiveClickElement detects enabled controls and ignores disabled or text inputs', () => {
@@ -214,6 +227,178 @@ describe('workspaceHelpers', () => {
       rightDocked: true,
     });
   });
+
+  it('getStudioWidthBounds and clampStudioWidth respect min, max, and center-canvas limits', () => {
+    // 1440px wide desktop with 240px left sidebar docked -> max = min(720, 1440 - 240 - 420) = 720
+    const wideBounds = getStudioWidthBounds({
+      viewportWidth: 1440,
+      leftSidebarWidth: 240,
+      isDrawer: false,
+    });
+    assert.equal(wideBounds.min, STUDIO_MIN_WIDTH);
+    assert.equal(wideBounds.max, STUDIO_MAX_WIDTH);
+    assert.equal(
+      clampStudioWidth(999, { viewportWidth: 1440, leftSidebarWidth: 240, isDrawer: false }),
+      STUDIO_MAX_WIDTH,
+    );
+    assert.equal(
+      clampStudioWidth(180, { viewportWidth: 1440, leftSidebarWidth: 240, isDrawer: false }),
+      STUDIO_MIN_WIDTH,
+    );
+    assert.equal(
+      clampStudioWidth(Number.NaN, { viewportWidth: 1440, leftSidebarWidth: 240, isDrawer: false }),
+      STUDIO_DEFAULT_WIDTH,
+    );
+
+    // 1360px docked with 240px sidebar -> leaves at least 420px center => max 700
+    assert.equal(
+      clampStudioWidth(720, { viewportWidth: 1360, leftSidebarWidth: 240, isDrawer: false }),
+      700,
+    );
+
+    // Drawer mode on 390px phone -> caps at floor(390 * 0.92) = 358
+    const phoneBounds = getStudioWidthBounds({
+      viewportWidth: 390,
+      leftSidebarWidth: 0,
+      isDrawer: true,
+    });
+    assert.equal(phoneBounds.max, 358);
+    assert.equal(
+      clampStudioWidth(600, { viewportWidth: 390, leftSidebarWidth: 0, isDrawer: true }),
+      358,
+    );
+  });
+
+  it('computeHorizontalScrollTarget returns null when visible and computes scoped scrollLeft when clipped', () => {
+    assert.equal(
+      computeHorizontalScrollTarget({
+        containerScrollLeft: 0,
+        containerWidth: 400,
+        itemOffsetLeft: 20,
+        itemWidth: 120,
+      }),
+      null,
+    );
+    assert.equal(
+      computeHorizontalScrollTarget({
+        containerScrollLeft: 0,
+        containerWidth: 400,
+        itemOffsetLeft: 360,
+        itemWidth: 120,
+        padding: 8,
+      }),
+      88,
+    );
+    assert.equal(
+      computeHorizontalScrollTarget({
+        containerScrollLeft: 200,
+        containerWidth: 400,
+        itemOffsetLeft: 100,
+        itemWidth: 100,
+        padding: 8,
+      }),
+      92,
+    );
+    assert.equal(
+      computeHorizontalScrollTarget({
+        containerScrollLeft: 0,
+        containerWidth: 0,
+        itemOffsetLeft: 50,
+        itemWidth: 80,
+      }),
+      null,
+    );
+  });
+
+  it('computeVerticalScrollTarget computes nearest and centered container-only scrollTop safely', () => {
+    assert.equal(
+      computeVerticalScrollTarget({
+        containerScrollTop: 100,
+        containerHeight: 400,
+        itemTopRelativeToContainer: 120,
+        itemHeight: 48,
+        align: 'nearest',
+      }),
+      null,
+    );
+    assert.equal(
+      computeVerticalScrollTarget({
+        containerScrollTop: 100,
+        containerHeight: 400,
+        itemTopRelativeToContainer: 380,
+        itemHeight: 60,
+        align: 'nearest',
+        padding: 8,
+      }),
+      148,
+    );
+    assert.equal(
+      computeVerticalScrollTarget({
+        containerScrollTop: 200,
+        containerHeight: 400,
+        itemTopRelativeToContainer: -50,
+        itemHeight: 40,
+        align: 'nearest',
+        padding: 8,
+      }),
+      142,
+    );
+    assert.equal(
+      computeVerticalScrollTarget({
+        containerScrollTop: 100,
+        containerHeight: 500,
+        itemTopRelativeToContainer: 400,
+        itemHeight: 100,
+        align: 'center',
+      }),
+      300,
+    );
+  });
+
+  it('countWords handles empty strings, punctuation, and multi-line whitespace', () => {
+    assert.equal(countWords(''), 0);
+    assert.equal(countWords('   \n\t  '), 0);
+    assert.equal(countWords('Dijkstra relaxes every outgoing edge.'), 5);
+    assert.equal(countWords('Line one\n\nLine   two\tthree'), 5);
+  });
+
+  it('formatNoteAsPlainText extracts headings, paragraphs, formulas, and tables cleanly', () => {
+    assert.equal(formatNoteAsPlainText(null), '');
+    const text = formatNoteAsPlainText({
+      title: 'Graph Review',
+      blocks: [
+        { type: 'heading', content: 'Shortest Paths' },
+        { type: 'paragraph', content: 'Use a binary min-heap.' },
+        { type: 'table', content: '', rows: [['Algo', 'Cost'], ['Dijkstra', 'O(E log V)']] },
+        { type: 'paragraph', content: '   ' },
+      ],
+    });
+    assert.match(text, /^Graph Review\n\nShortest Paths/);
+    assert.match(text, /Algo \| Cost\nDijkstra \| O\(E log V\)/);
+  });
+
+  it('formatCheatSheetAsMarkdown formats formulas, definitions, traps, and checklists', () => {
+    const md = formatCheatSheetAsMarkdown({
+      title: 'Algorithms Midterm',
+      subtitle: 'High-yield summary',
+      keyFormulas: [{ name: 'Dijkstra', latex: 'O((V+E)\\log V)', whenToUse: 'Non-negative weights' }],
+      coreDefinitions: [{ term: 'DAG', definition: 'Directed Acyclic Graph' }],
+      comparisons: [{ topic: 'BFS vs Dijkstra', takeaway: 'Unweighted vs weighted' }],
+      examTraps: ['Negative edges break greedy relaxation'],
+      quickMemoryChecklist: ['Verify heap invariant'],
+    });
+    assert.match(md, /# Algorithms Midterm/);
+    assert.match(md, /## Must-Know Formulas & Rules/);
+    assert.match(md, /\*\*Dijkstra\*\*: \$O\(\(V\+E\)\\log V\)\$/);
+    assert.match(md, /- \[ \] Verify heap invariant/);
+  });
+
+  it('isSubmitShortcut detects Cmd+Enter and Ctrl+Enter only', () => {
+    assert.equal(isSubmitShortcut({ key: 'Enter', metaKey: true }), true);
+    assert.equal(isSubmitShortcut({ key: 'Enter', ctrlKey: true }), true);
+    assert.equal(isSubmitShortcut({ key: 'Enter' }), false);
+    assert.equal(isSubmitShortcut({ key: 'k', metaKey: true }), false);
+  });
 });
 
 describe('workspaceStorage pure helpers', () => {
@@ -240,38 +425,50 @@ describe('workspaceStorage pure helpers', () => {
     assert.equal(second, 'Dijkstra Notes (Copy 2)');
   });
 
-  it('scheduleSM2 updates repetitions, intervals, and lapses correctly', () => {
-    const baseCard: Flashcard = {
-      id: 'fc1',
-      subjectId: 's1',
-      noteId: 'n1',
-      cardType: 'basic',
-      front: 'Q',
-      back: 'A',
-      subtopic: 'Graphs',
-      easeFactor: 2.5,
-      intervalDays: 1,
-      repetitions: 0,
-      lapses: 0,
-      nextReviewAt: '2026-01-01',
-    };
-    const good1 = scheduleSM2(baseCard, 'good');
-    assert.equal(good1.repetitions, 1);
-    assert.equal(good1.intervalDays, 1);
-    assert.equal(good1.lapses, 0);
+  it('computeWeakSpots ranks subtopics by quiz misses and accuracy and respects subject filter', () => {
+    const attempts: QuizAttempt[] = [
+      {
+        id: 'qa1',
+        subjectId: 's1',
+        noteId: 'n1',
+        scorePercent: 50,
+        totalQuestions: 4,
+        missedSubtopics: ['Dynamic Programming', 'Graphs'],
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        id: 'qa2',
+        subjectId: 's1',
+        noteId: 'n1',
+        scorePercent: 25,
+        totalQuestions: 4,
+        missedSubtopics: ['Dynamic Programming'],
+        createdAt: '2026-01-02T00:00:00.000Z',
+      },
+      {
+        id: 'qa3',
+        subjectId: 's2',
+        noteId: 'n2',
+        scorePercent: 40,
+        totalQuestions: 5,
+        missedSubtopics: ['Action Potentials'],
+        createdAt: '2026-01-02T00:00:00.000Z',
+      },
+    ];
+    const allSpots = computeWeakSpots(null, attempts);
+    assert.equal(allSpots[0]?.subtopic, 'Dynamic Programming');
+    assert.equal(allSpots[0]?.missedInQuizzes, 2);
+    assert.equal(allSpots[0]?.weaknessScore, 76);
+    assert.equal(allSpots.length, 3);
 
-    const good2 = scheduleSM2(good1, 'good');
-    assert.equal(good2.repetitions, 2);
-    assert.equal(good2.intervalDays, 6);
-
-    const lapsed = scheduleSM2(good2, 'again');
-    assert.equal(lapsed.repetitions, 0);
-    assert.equal(lapsed.intervalDays, 1);
-    assert.equal(lapsed.lapses, 1);
+    const s2Only = computeWeakSpots('s2', attempts);
+    assert.equal(s2Only.length, 1);
+    assert.equal(s2Only[0]?.subtopic, 'Action Potentials');
+    assert.deepEqual(computeWeakSpots('s1', []), []);
   });
 
   it('encodeSharedBundle and decodeSharedBundle round-trip notes safely', () => {
-    const encoded = encodeSharedBundle(sampleNote, []);
+    const encoded = encodeSharedBundle(sampleNote);
     const decoded = decodeSharedBundle(encoded);
     assert.ok(decoded);
     assert.equal(decoded.note.title, 'Dijkstra Notes');

@@ -370,9 +370,10 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
         <button
           type="button"
           onClick={onToggleTheme}
-          title="Switch Light / Dark theme"
-          aria-label="Switch Light or Dark theme"
-          className="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#172030] active:scale-90 transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
+          title={theme === 'dark' ? 'Switch to Bright Mode' : 'Switch to Dark Mode'}
+          aria-label={theme === 'dark' ? 'Switch to Bright Mode' : 'Switch to Dark Mode'}
+          aria-pressed={theme === 'dark'}
+          className="hidden sm:inline-flex items-center justify-center gap-1.5 h-8 px-2 rounded-lg border border-transparent hover:border-[#DCE3EC] dark:hover:border-[#243044] text-slate-600 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#172030] active:scale-95 transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
         >
           <AnimatePresence mode="wait" initial={false}>
             {theme === 'dark' ? (
@@ -399,6 +400,9 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
               </motion.span>
             )}
           </AnimatePresence>
+          <span className="hidden lg:inline text-xs font-medium">
+            {theme === 'dark' ? 'Bright' : 'Dark'}
+          </span>
         </button>
 
         {/* Clean "More Tools" Menu (Export, Zen Mode, Welcome Guide, Shortcuts — always accessible without crowding top bar) */}
@@ -631,14 +635,14 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
                   setMoreMenuOpen(false);
                   onToggleTheme();
                 }}
-                className="sm:hidden w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#182233] cursor-pointer"
+                className="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#182233] cursor-pointer"
               >
                 {theme === 'dark' ? (
                   <Sun className="w-3.5 h-3.5 text-amber-400" />
                 ) : (
                   <Moon className="w-3.5 h-3.5 text-slate-500" />
                 )}
-                <span>{theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}</span>
+                <span>{theme === 'dark' ? 'Switch to Bright Mode' : 'Switch to Dark Mode'}</span>
               </button>
 
               {onToggleHaptics && (
@@ -699,8 +703,8 @@ export const WorkspaceTopBar = memo(function WorkspaceTopBar({
             aria-expanded={rightOpen}
             title={
               rightOpen
-                ? 'Hide AI Study Buddy (Chat, Quiz & Flashcards)'
-                : 'Open AI Study Buddy (Chat, Quiz & Flashcards)'
+                ? 'Hide AI Study Buddy (Chat, Summary, Quiz, Map & Voice)'
+                : 'Open AI Study Buddy (Chat, Summary, Quiz, Map & Voice)'
             }
             aria-label={
               rightOpen

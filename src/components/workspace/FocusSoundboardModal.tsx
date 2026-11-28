@@ -3,7 +3,6 @@ import {
   Check,
   CloudRain,
   Coffee,
-  Download,
   FileDown,
   Headphones,
   Link2,
@@ -28,10 +27,9 @@ import {
 import { haptics } from '../../services/haptics';
 import {
   encodeSharedBundle,
-  exportFlashcardsToAnkiCsv,
   exportNoteToMarkdown,
 } from '../../services/workspaceStorage';
-import type { Flashcard, Note } from '../../types/workspace';
+import type { Note } from '../../types/workspace';
 import { copyTextToClipboard, formatTimerClock } from '../../utils/workspaceHelpers';
 
 export interface FocusTimerSnapshot {
@@ -413,7 +411,6 @@ interface ExportShareModalProps {
   open: boolean;
   onClose: () => void;
   activeNote: Note | null;
-  subjectFlashcards: Flashcard[];
   onOpenShareImport?: () => void;
 }
 
@@ -421,7 +418,6 @@ export function ExportShareModal({
   open,
   onClose,
   activeNote,
-  subjectFlashcards,
   onOpenShareImport,
 }: ExportShareModalProps) {
   const [copied, setCopied] = useState(false);
@@ -458,8 +454,7 @@ export function ExportShareModal({
 
   const handleCopyShareBundle = async () => {
     if (!activeNote) return;
-    const noteCards = subjectFlashcards.filter((c) => c.noteId === activeNote.id);
-    const encoded = encodeSharedBundle(activeNote, noteCards);
+    const encoded = encodeSharedBundle(activeNote);
     const shareUrl = `${window.location.origin}/workspace#share=${encoded}`;
     await copyTextToClipboard(shareUrl);
     setCopied(true);
@@ -501,8 +496,9 @@ export function ExportShareModal({
         <p className="text-xs text-slate-500 dark:text-slate-400">
           {activeNote ? (
             <>
-              Exporting <span className="font-medium text-slate-800 dark:text-slate-200">{displayTitle}</span> and{' '}
-              <span className="font-mono-tabular">{subjectFlashcards.length}</span> subject flashcards.
+              Exporting{' '}
+              <span className="font-medium text-slate-800 dark:text-slate-200">{displayTitle}</span>{' '}
+              as printable PDF, Markdown, or a shareable link.
             </>
           ) : (
             'Create or open a note to export PDF, Markdown, or a shareable link—or import a shared link below.'
@@ -573,38 +569,12 @@ export function ExportShareModal({
                       {copied ? 'Share Link Copied to Clipboard' : 'Copy Read-Only Study Group Link'}
                     </span>
                     <span className="block text-xs text-slate-500">
-                      Self-contained shareable snapshot of this note &amp; cards
+                      Self-contained shareable snapshot of this study note
                     </span>
                   </span>
                 </span>
               </button>
             </>
-          )}
-
-          {subjectFlashcards.length > 0 && (
-            <button
-              type="button"
-              onClick={() =>
-                downloadFile(
-                  exportFlashcardsToAnkiCsv(subjectFlashcards),
-                  'study-flashcards-anki.csv',
-                  'text/csv;charset=utf-8',
-                )
-              }
-              className="w-full flex items-center justify-between px-4 py-3 rounded-xl border border-[#DCE3EC] dark:border-[#222C3E] hover:bg-slate-50 dark:hover:bg-[#182030] active:scale-[0.985] transition-all cursor-pointer"
-            >
-              <span className="flex items-center gap-3 text-left">
-                <Download className="w-4 h-4 text-[#3F9E14] dark:text-[#80FF3B]" />
-                <span>
-                  <span className="block text-sm font-medium text-slate-900 dark:text-white">
-                    Anki-Compatible CSV
-                  </span>
-                  <span className="block text-xs text-slate-500">
-                    Front, Back, and Subtopic tags ready for Anki import
-                  </span>
-                </span>
-              </span>
-            </button>
           )}
 
           {onOpenShareImport && (

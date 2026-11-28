@@ -7,7 +7,6 @@ import {
   RotateCcw,
   AlertCircle,
   FileText,
-  Layers,
 } from 'lucide-react';
 import { TrashedNoteEntry } from '../../types/workspace';
 
@@ -195,7 +194,7 @@ export const TrashBinModal: React.FC<TrashBinModalProps> = ({
                 Trash Bin ({trashedNotes.length})
               </h2>
               <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
-                Deleted notes stay here with their flashcards so you can restore them in one click.
+                Deleted notes stay here safely so you can restore them in one click.
               </p>
             </div>
           </div>
@@ -249,13 +248,6 @@ export const TrashBinModal: React.FC<TrashBinModalProps> = ({
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-xs text-[#64748B] dark:text-[#94A3B8]">
                         <span>{entry.note.folder}</span>
                         <span>Deleted {deletedDate}</span>
-                        {entry.flashcards.length > 0 && (
-                          <span className="inline-flex items-center gap-1 font-mono-tabular">
-                            <Layers className="w-3 h-3" />
-                            {entry.flashcards.length} flashcard
-                            {entry.flashcards.length === 1 ? '' : 's'}
-                          </span>
-                        )}
                       </div>
                     </div>
 

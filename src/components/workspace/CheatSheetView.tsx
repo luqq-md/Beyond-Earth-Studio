@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   BookmarkPlus,
   Check,
+  Copy,
   FileSpreadsheet,
   Loader2,
   Printer,
@@ -10,6 +11,7 @@ import {
 } from 'lucide-react';
 import { aiClient } from '../../services/aiClient';
 import { buildGroundedContext } from '../../services/workspaceStorage';
+import { copyTextToClipboard, formatCheatSheetAsMarkdown } from '../../utils/workspaceHelpers';
 import type { CheatSheetResult, GroundingScope, Note, NoteBlock } from '../../types/workspace';
 import { LatexBlock, RichMathText } from './LatexBlock';
 import { ToolHelpBanner } from './ToolHelpBanner';
@@ -34,6 +36,7 @@ export function CheatSheetView({
   const [checkedItems, setCheckedItems] = useState<Record<number, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [copiedSheet, setCopiedSheet] = useState(false);
 
   const contextText = useMemo(
     () => buildGroundedContext(scope, activeNote, allNotes),
@@ -103,7 +106,7 @@ export function CheatSheetView({
   };
 
   return (
-    <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-5 sm:py-6 bg-[var(--be-env-paper)] transition-colors duration-300">
+    <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain px-4 sm:px-8 py-5 sm:py-6 bg-[var(--be-env-paper)] transition-colors duration-300">
       <div className="max-w-5xl mx-auto space-y-6">
         <ToolHelpBanner
           toolId="cheat-sheet"
@@ -169,8 +172,17 @@ export function CheatSheetView({
         </div>
 
         {error && (
-          <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
-            {error}
+          <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300 flex items-center justify-between gap-3">
+            <span>{error}</span>
+            {contextText.trim() && !busy && (
+              <button
+                type="button"
+                onClick={() => void handleGenerate()}
+                className="px-2.5 py-1 rounded-md bg-red-600 hover:bg-red-700 text-white font-semibold shrink-0 cursor-pointer"
+              >
+                Retry
+              </button>
+            )}
           </div>
         )}
 
@@ -198,6 +210,22 @@ export function CheatSheetView({
           return (
           <div className="space-y-4">
             <div className="no-print flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void copyTextToClipboard(formatCheatSheetAsMarkdown(sheet));
+                  setCopiedSheet(true);
+                  window.setTimeout(() => setCopiedSheet(false), 1800);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DCE3EC] dark:border-[#243044] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#172030] cursor-pointer"
+              >
+                {copiedSheet ? (
+                  <Check className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B]" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+                <span>{copiedSheet ? 'Copied' : 'Copy Markdown'}</span>
+              </button>
               <button
                 type="button"
                 onClick={handleSaveSheetAsNote}

@@ -7,10 +7,12 @@ import {
   ClipboardCheck,
   Clock,
   Copy,
+  FileText,
   GraduationCap,
   Loader2,
   Mic,
   MicOff,
+  RotateCcw,
   Send,
   Sparkles,
   Square,
@@ -18,7 +20,12 @@ import {
 import { motion } from 'motion/react';
 import { aiClient } from '../../services/aiClient';
 import { buildGroundedContext } from '../../services/workspaceStorage';
-import { copyTextToClipboard } from '../../utils/workspaceHelpers';
+import {
+  copyTextToClipboard,
+  countWords,
+  formatNoteAsPlainText,
+  isSubmitShortcut,
+} from '../../utils/workspaceHelpers';
 import { RichMathText } from './LatexBlock';
 import { ToolHelpBanner } from './ToolHelpBanner';
 import type {
@@ -37,6 +44,7 @@ import type {
 interface FeynmanModeViewProps {
   activeNote: Note | null;
   allNotes: Note[];
+  initialTopic?: { topic: string; nonce: number } | null;
   onAwardXp: (xp: number, activity: 'feynman', subjectId: string) => void;
   onNotify: (msg: string) => void;
 }
@@ -44,10 +52,13 @@ interface FeynmanModeViewProps {
 export function FeynmanModeView({
   activeNote,
   allNotes,
+  initialTopic = null,
   onAwardXp,
   onNotify,
 }: FeynmanModeViewProps) {
-  const [topic, setTopic] = useState(activeNote?.title || 'Dijkstra Shortest Path');
+  const [topic, setTopic] = useState(
+    initialTopic?.topic?.trim() || activeNote?.title || 'Dijkstra Shortest Path',
+  );
   const [explanation, setExplanation] = useState('');
   const [history, setHistory] = useState<Array<{ role: 'student' | 'ai'; content: string }>>([]);
   const [feedback, setFeedback] = useState<FeynmanFeedback | null>(null);
@@ -55,8 +66,21 @@ export function FeynmanModeView({
   const [error, setError] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
   const recRef = useRef<{ stop: () => void } | null>(null);
+  const baseExplanationRef = useRef('');
+  const pinnedTopicNonceRef = useRef<number | null>(initialTopic?.nonce ?? null);
 
   useEffect(() => {
+    if (initialTopic?.topic?.trim()) {
+      pinnedTopicNonceRef.current = initialTopic.nonce;
+      setTopic(initialTopic.topic.trim());
+      setFeedback(null);
+      setHistory([]);
+      setError(null);
+    }
+  }, [initialTopic?.topic, initialTopic?.nonce]);
+
+  useEffect(() => {
+    if (pinnedTopicNonceRef.current !== null) return;
     if (activeNote?.title?.trim()) setTopic(activeNote.title);
   }, [activeNote?.id, activeNote?.title]);
 
@@ -95,25 +119,39 @@ export function FeynmanModeView({
       return;
     }
     setError(null);
+    baseExplanationRef.current = explanation.trim();
     const rec = new SpeechRec() as {
       continuous: boolean;
       interimResults: boolean;
+      lang: string;
       onresult: (ev: { results?: ArrayLike<ArrayLike<{ transcript?: string }>> }) => void;
-      onerror: () => void;
+      onerror: (ev: { error?: string }) => void;
       onend: () => void;
       start: () => void;
       stop: () => void;
     };
     rec.continuous = true;
     rec.interimResults = true;
+    rec.lang = 'en-US';
     rec.onresult = (ev) => {
-      const text = Array.from(ev.results || [])
+      const spoken = Array.from(ev.results || [])
         .map((r) => r?.[0]?.transcript || '')
-        .join(' ');
-      setExplanation(text);
+        .join(' ')
+        .trim();
+      const prefix = baseExplanationRef.current;
+      setExplanation(prefix ? `${prefix} ${spoken}` : spoken);
     };
-    rec.onerror = () => {
+    rec.onerror = (ev) => {
       setListening(false);
+      if (ev.error === 'aborted') return;
+      if (ev.error === 'no-speech') {
+        setError('No speech detected yet — tap the mic again and speak clearly.');
+        return;
+      }
+      if (ev.error === 'audio-capture') {
+        setError('No microphone was found on this device. You can type your explanation directly.');
+        return;
+      }
       setError('Microphone permission was denied or unavailable. You can type your explanation directly.');
     };
     rec.onend = () => setListening(false);
@@ -127,22 +165,25 @@ export function FeynmanModeView({
     }
   };
 
-  const handleTeachSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!explanation.trim() || busy) return;
+  const submitExplanation = async () => {
+    const trimmed = explanation.trim();
+    if (!trimmed || busy) return;
     setBusy(true);
     setError(null);
-    const nextHist = [...history, { role: 'student' as const, content: explanation.trim() }];
-    setHistory(nextHist);
+    const priorHistory = history.slice(-6);
     try {
       const res = await aiClient.feynmanEvaluate({
         topic,
         noteContext,
-        explanation: explanation.trim(),
-        history: nextHist.slice(-6),
+        explanation: trimmed,
+        history: priorHistory,
       });
       setFeedback(res);
-      setHistory((prev) => [...prev, { role: 'ai', content: `${res.reply}\n\nFollow-up: ${res.probingQuestion}` }]);
+      setHistory((prev) => [
+        ...prev,
+        { role: 'student', content: trimmed },
+        { role: 'ai', content: `${res.reply}\n\nFollow-up: ${res.probingQuestion}` },
+      ]);
       setExplanation('');
       if (res.clarityScore >= 75) {
         onAwardXp(40, 'feynman', activeNote?.subjectId || 'general');
@@ -155,13 +196,18 @@ export function FeynmanModeView({
     }
   };
 
+  const handleTeachSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitExplanation();
+  };
+
   const clarity = feedback?.clarityScore ?? 0;
   const radius = 42;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference - (clarity / 100) * circumference;
 
   return (
-    <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-5 sm:py-6 bg-[var(--be-env-paper)] transition-colors duration-300">
+    <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain px-4 sm:px-8 py-5 sm:py-6 bg-[var(--be-env-paper)] transition-colors duration-300">
       <div className="max-w-4xl mx-auto space-y-6">
         <ToolHelpBanner
           toolId="feynman"
@@ -241,11 +287,14 @@ export function FeynmanModeView({
               Or Pick From Your Notes
             </label>
             <select
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
+              value={allNotes.some((n) => (n.title.trim() || 'Untitled Note') === topic) ? topic : ''}
+              onChange={(e) => {
+                if (e.target.value) setTopic(e.target.value);
+              }}
               aria-label="Pick a note topic to teach"
               className="w-full px-3.5 py-2 rounded-xl bg-[#F8FAFC] dark:bg-[#131A26] border border-[#DCE3EC] dark:border-[#243044] text-sm text-slate-800 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F9E14]"
             >
+              <option value="">Custom topic…</option>
               {allNotes.map((n) => {
                 const label = n.title.trim() || 'Untitled Note';
                 return (
@@ -259,8 +308,17 @@ export function FeynmanModeView({
         </div>
 
         {error && (
-          <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
-            {error}
+          <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300 flex items-center justify-between gap-3">
+            <span>{error}</span>
+            {explanation.trim() && !busy && (
+              <button
+                type="button"
+                onClick={() => void submitExplanation()}
+                className="px-2.5 py-1 rounded-md bg-red-600 hover:bg-red-700 text-white font-semibold shrink-0 cursor-pointer"
+              >
+                Retry
+              </button>
+            )}
           </div>
         )}
 
@@ -271,11 +329,17 @@ export function FeynmanModeView({
               rows={5}
               value={explanation}
               onChange={(e) => setExplanation(e.target.value)}
-              placeholder={`Explain "${topic}" as if teaching a bright 12-year-old without jargon...`}
+              onKeyDown={(e) => {
+                if (isSubmitShortcut(e) && explanation.trim() && !busy) {
+                  e.preventDefault();
+                  void submitExplanation();
+                }
+              }}
+              placeholder={`Explain "${topic}" as if teaching a bright 12-year-old without jargon... (Ctrl/Cmd+Enter to evaluate)`}
               className="w-full bg-transparent text-sm leading-relaxed text-slate-800 dark:text-slate-100 resize-none focus:outline-none"
             />
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E5ECF4] dark:border-[#1E2738]">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={toggleVoiceDictation}
@@ -299,16 +363,36 @@ export function FeynmanModeView({
                 >
                   Try Sample
                 </button>
+                {(feedback || history.length > 0) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFeedback(null);
+                      setHistory([]);
+                      setExplanation('');
+                      setError(null);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-[#1D283A] transition-colors cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Reset</span>
+                  </button>
+                )}
               </div>
 
-              <button
-                type="submit"
-                disabled={!explanation.trim() || busy}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#3F9E14] dark:bg-[#80FF3B] text-white dark:text-zinc-950 text-xs font-semibold disabled:opacity-45 cursor-pointer"
-              >
-                {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                <span>{busy ? 'Evaluating Clarity...' : 'Evaluate My Explanation'}</span>
-              </button>
+              <div className="flex items-center gap-3">
+                <span className="font-mono-tabular text-[11px] text-slate-400">
+                  {countWords(explanation)} words
+                </span>
+                <button
+                  type="submit"
+                  disabled={!explanation.trim() || busy}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#3F9E14] dark:bg-[#80FF3B] text-white dark:text-zinc-950 text-xs font-semibold disabled:opacity-45 cursor-pointer"
+                >
+                  {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                  <span>{busy ? 'Evaluating Clarity...' : 'Evaluate My Explanation'}</span>
+                </button>
+              </div>
             </div>
           </div>
         </form>
@@ -488,7 +572,7 @@ export function ExamSimulatorView({
   const secs = String(secondsLeft % 60).padStart(2, '0');
 
   return (
-    <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-5 sm:py-6 bg-[var(--be-env-paper)] transition-colors duration-300">
+    <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain px-4 sm:px-8 py-5 sm:py-6 bg-[var(--be-env-paper)] transition-colors duration-300">
       <div className="max-w-4xl mx-auto space-y-6">
         <ToolHelpBanner
           toolId="exam-simulator"
@@ -522,6 +606,24 @@ export function ExamSimulatorView({
               <span className="font-mono-tabular text-lg font-bold text-slate-900 dark:text-white">
                 {mins}:{secs}
               </span>
+              <span className="text-slate-300 dark:text-slate-700">|</span>
+              <span className="font-mono-tabular text-xs font-medium text-slate-600 dark:text-slate-300">
+                {
+                  (Array.isArray(exam.questions) ? exam.questions : []).filter(
+                    (q) => (answers[q.id] || '').trim().length > 0,
+                  ).length
+                }
+                /{(Array.isArray(exam.questions) ? exam.questions : []).length} answered
+              </span>
+              {!result && secondsLeft > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setTimerActive((v) => !v)}
+                  className="ml-1 px-2 py-0.5 rounded-md border border-[#DCE3EC] dark:border-[#243044] bg-white dark:bg-[#0D131D] text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:border-[#3F9E14] cursor-pointer"
+                >
+                  {timerActive ? 'Pause' : 'Resume'}
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -577,8 +679,17 @@ export function ExamSimulatorView({
         </div>
 
         {error && (
-          <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
-            {error}
+          <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300 flex items-center justify-between gap-3">
+            <span>{error}</span>
+            {busy === null && (
+              <button
+                type="button"
+                onClick={() => (exam && !result ? void handleSubmitExam() : void handleStartExam())}
+                className="px-2.5 py-1 rounded-md bg-red-600 hover:bg-red-700 text-white font-semibold shrink-0 cursor-pointer"
+              >
+                Retry
+              </button>
+            )}
           </div>
         )}
 
@@ -695,8 +806,8 @@ export function ExamSimulatorView({
             )}
 
             {result && (
-              <div className="rounded-2xl p-5 bg-[#F4F9F1] dark:bg-[#121D15] border border-[#CBE7BD] dark:border-[#244029] space-y-2">
-                <div className="flex items-center justify-between">
+              <div className="rounded-2xl p-5 bg-[#F4F9F1] dark:bg-[#121D15] border border-[#CBE7BD] dark:border-[#244029] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <span className="text-sm font-semibold text-slate-900 dark:text-white">
                     Final Exam Score
                   </span>
@@ -707,6 +818,17 @@ export function ExamSimulatorView({
                 <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
                   {result.overallSummary}
                 </p>
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() => void handleStartExam()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#3F9E14] dark:bg-[#80FF3B] text-white dark:text-zinc-950 text-xs font-semibold cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Generate New Mock Exam</span>
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -719,7 +841,11 @@ export function ExamSimulatorView({
 /* ============================================================================
  * 3. HOMEWORK & ESSAY RUBRIC CHECKER + CITATION ASSISTANT
  * ============================================================================ */
-export function RubricCheckerView() {
+interface RubricCheckerViewProps {
+  activeNote?: Note | null;
+}
+
+export function RubricCheckerView({ activeNote = null }: RubricCheckerViewProps) {
   const [draft, setDraft] = useState('');
   const [rubric, setRubric] = useState(
     '1. Clear thesis statement (20 pts)\n2. Evidence-backed mechanism or proof (40 pts)\n3. Edge cases / counter-arguments addressed (25 pts)\n4. Academic clarity and properly formatted citations (15 pts)',
@@ -730,6 +856,8 @@ export function RubricCheckerView() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+  const [copiedAllCitations, setCopiedAllCitations] = useState(false);
+  const activeNoteDraftText = useMemo(() => formatNoteAsPlainText(activeNote), [activeNote]);
 
   const handleCheck = async () => {
     if (!draft.trim() || !rubric.trim()) {
@@ -754,7 +882,7 @@ export function RubricCheckerView() {
   };
 
   return (
-    <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-5 sm:py-6 bg-[var(--be-env-paper)] transition-colors duration-300">
+    <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain px-4 sm:px-8 py-5 sm:py-6 bg-[var(--be-env-paper)] transition-colors duration-300">
       <div className="max-w-4xl mx-auto space-y-6">
         <ToolHelpBanner
           toolId="rubric-checker"
@@ -783,14 +911,25 @@ export function RubricCheckerView() {
 
         <div className="grid md:grid-cols-2 gap-4">
           <div className="space-y-1.5">
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
-              Assignment / Essay Draft
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                Assignment / Essay Draft
+              </label>
+              <span className="font-mono-tabular text-[11px] text-slate-400">
+                {countWords(draft)} words
+              </span>
+            </div>
             <textarea
               rows={9}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder="Paste your lab report, essay, or short-answer homework draft here..."
+              onKeyDown={(e) => {
+                if (isSubmitShortcut(e) && !busy && draft.trim() && rubric.trim()) {
+                  e.preventDefault();
+                  void handleCheck();
+                }
+              }}
+              placeholder="Paste your lab report, essay, or short-answer homework draft here... (Ctrl/Cmd+Enter to audit)"
               className="w-full p-3.5 rounded-2xl bg-[#F8FAFC] dark:bg-[#131A26] border border-[#DCE3EC] dark:border-[#243044] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#3F9E14]"
             />
           </div>
@@ -842,8 +981,17 @@ export function RubricCheckerView() {
         </div>
 
         {error && (
-          <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
-            {error}
+          <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300 flex items-center justify-between gap-3">
+            <span>{error}</span>
+            {draft.trim() && rubric.trim() && !busy && (
+              <button
+                type="button"
+                onClick={() => void handleCheck()}
+                className="px-2.5 py-1 rounded-md bg-red-600 hover:bg-red-700 text-white font-semibold shrink-0 cursor-pointer"
+              >
+                Retry
+              </button>
+            )}
           </div>
         )}
 
@@ -858,6 +1006,20 @@ export function RubricCheckerView() {
             <span>{busy ? 'Auditing Against Rubric...' : `Audit Draft & Format ${citationStyle} Citations`}</span>
           </button>
 
+          {activeNoteDraftText && (
+            <button
+              type="button"
+              onClick={() => {
+                setDraft(activeNoteDraftText);
+                setError(null);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#DCE3EC] dark:border-[#243044] bg-white dark:bg-[#131A26] text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-[#3F9E14] dark:hover:border-[#80FF3B] transition-colors cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5 text-[#3F9E14] dark:text-[#80FF3B]" />
+              <span>Load Current Note</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -867,6 +1029,7 @@ export function RubricCheckerView() {
               setRawSources(
                 'Cormen, T. H., Leiserson, C. E., Rivest, R. L., & Stein, C. (2022). Introduction to Algorithms (4th ed.). MIT Press.',
               );
+              setError(null);
             }}
             className="px-3.5 py-2.5 rounded-xl border border-[#DCE3EC] dark:border-[#243044] text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#172030] transition-colors cursor-pointer"
           >
@@ -935,8 +1098,26 @@ export function RubricCheckerView() {
 
             {Array.isArray(result.formattedCitations) && result.formattedCitations.length > 0 && (
               <div className="rounded-2xl p-4 bg-[#F6F8FB] dark:bg-[#131A26] border border-[#DCE3EC] dark:border-[#222C3E] space-y-2">
-                <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  Formatted {citationStyle} Citations
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Formatted {citationStyle} Citations
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void copyTextToClipboard(result.formattedCitations.join('\n'));
+                      setCopiedAllCitations(true);
+                      window.setTimeout(() => setCopiedAllCitations(false), 1800);
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-[#DCE3EC] dark:border-[#243044] bg-white dark:bg-[#0D131D] text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:border-[#3F9E14] cursor-pointer"
+                  >
+                    {copiedAllCitations ? (
+                      <Check className="w-3 h-3 text-[#3F9E14] dark:text-[#80FF3B]" />
+                    ) : (
+                      <Copy className="w-3 h-3" />
+                    )}
+                    <span>{copiedAllCitations ? 'Copied All' : 'Copy All'}</span>
+                  </button>
                 </div>
                 {result.formattedCitations.map((cit, i) => (
                   <div

@@ -4,8 +4,10 @@ import {
   BookOpen,
   Brain,
   Calculator,
+  Camera,
   ClipboardCheck,
   CornerDownLeft,
+  Download,
   FilePlus2,
   FileSpreadsheet,
   Globe,
@@ -17,11 +19,12 @@ import {
   Sparkles,
   Sun,
   Target,
+  Timer,
   Trash2,
   TrendingUp,
 } from 'lucide-react';
 import type { CenterViewMode, Note, Subject } from '../../types/workspace';
-import { cycleListIndex } from '../../utils/workspaceHelpers';
+import { computeVerticalScrollTarget, cycleListIndex } from '../../utils/workspaceHelpers';
 
 interface CommandPaletteProps {
   open: boolean;
@@ -35,6 +38,9 @@ interface CommandPaletteProps {
   onSwitchView: (view: CenterViewMode) => void;
   onToggleTheme: () => void;
   onToggleZen: () => void;
+  onOpenFocus?: () => void;
+  onOpenCapture?: () => void;
+  onOpenExport?: () => void;
   onOpenTrash?: () => void;
   onOpenShortcuts?: () => void;
 }
@@ -69,19 +75,23 @@ export function CommandPalette({
   onSwitchView,
   onToggleTheme,
   onToggleZen,
+  onOpenFocus,
+  onOpenCapture,
+  onOpenExport,
   onOpenTrash,
   onOpenShortcuts,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const resultsListRef = useRef<HTMLDivElement | null>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
     if (!open) return;
     setQuery('');
     setSelectedIndex(0);
-    const tid = window.setTimeout(() => inputRef.current?.focus(), 20);
+    const tid = window.setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 20);
     return () => window.clearTimeout(tid);
   }, [open]);
 
@@ -157,6 +167,39 @@ export function CommandPalette({
         icon: TrendingUp,
         run: () => onSwitchView('analytics'),
       },
+      ...(onOpenFocus
+        ? [
+            {
+              id: 'open-focus',
+              label: 'Open Focus Timer & Study Environment',
+              group: 'Actions',
+              icon: Timer,
+              run: () => onOpenFocus(),
+            },
+          ]
+        : []),
+      ...(onOpenCapture
+        ? [
+            {
+              id: 'open-capture',
+              label: 'Scan Photo, Record Lecture, or Import Markdown',
+              group: 'Actions',
+              icon: Camera,
+              run: () => onOpenCapture(),
+            },
+          ]
+        : []),
+      ...(onOpenExport
+        ? [
+            {
+              id: 'open-export',
+              label: 'Export or Share Current Note',
+              group: 'Actions',
+              icon: Download,
+              run: () => onOpenExport(),
+            },
+          ]
+        : []),
       ...(onOpenTrash
         ? [
             {
@@ -194,7 +237,19 @@ export function CommandPalette({
         run: () => onToggleTheme(),
       },
     ],
-    [onCreateNote, onSwitchView, onToggleTheme, onToggleZen, onOpenTrash, onOpenShortcuts, trashCount, theme],
+    [
+      onCreateNote,
+      onSwitchView,
+      onToggleTheme,
+      onToggleZen,
+      onOpenFocus,
+      onOpenCapture,
+      onOpenExport,
+      onOpenTrash,
+      onOpenShortcuts,
+      trashCount,
+      theme,
+    ],
   );
 
   const q = query.trim().toLowerCase();
@@ -243,8 +298,22 @@ export function CommandPalette({
 
   useEffect(() => {
     if (!open) return;
+    const container = resultsListRef.current;
     const el = itemRefs.current[selectedIndex];
-    el?.scrollIntoView({ block: 'nearest' });
+    if (!container || !el) return;
+    const containerRect = container.getBoundingClientRect();
+    const itemRect = el.getBoundingClientRect();
+    const targetTop = computeVerticalScrollTarget({
+      containerScrollTop: container.scrollTop,
+      containerHeight: container.clientHeight,
+      itemTopRelativeToContainer: itemRect.top - containerRect.top,
+      itemHeight: itemRect.height,
+      align: 'nearest',
+      padding: 6,
+    });
+    if (targetTop !== null) {
+      container.scrollTop = targetTop;
+    }
   }, [selectedIndex, open]);
 
   if (!open) return null;
@@ -303,7 +372,10 @@ export function CommandPalette({
           </kbd>
         </div>
 
-        <div className="max-h-[56dvh] overflow-y-auto overscroll-contain p-2 space-y-3">
+        <div
+          ref={resultsListRef}
+          className="max-h-[56dvh] overflow-y-auto overscroll-contain p-2 space-y-3"
+        >
           {matchedNotes.length > 0 && (
             <div>
               <div className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">

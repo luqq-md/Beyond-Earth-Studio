@@ -16,7 +16,6 @@ import {
 } from '../../services/workspaceStorage';
 import type {
   CenterViewMode,
-  Flashcard,
   Note,
   NoteBlock,
   QuizAttempt,
@@ -30,10 +29,15 @@ import { ActionToast, type ToastItem } from './ActionToast';
 import { AIStudyStudio } from './AIStudyStudio';
 import { FocusSoundboardModal, type FocusTimerSnapshot } from './FocusSoundboardModal';
 import {
+  applyDocumentTheme,
+  clampStudioWidth,
   computeWorkspaceLayoutMode,
   evaluateSessionChecklist,
   getDefaultPaneState,
+  getStudioWidthBounds,
   pickNextActiveNoteId,
+  STUDIO_DEFAULT_WIDTH,
+  STUDIO_EXPANDED_WIDTH,
   WORKSPACE_MEDIUM_MIN_WIDTH,
   WORKSPACE_WIDE_MIN_WIDTH,
   type WorkspaceLayoutMode,
@@ -103,6 +107,12 @@ const KeyboardShortcutsModal = lazy(() =>
 const TrashBinModal = lazy(() =>
   import('./ProductionModals').then((m) => ({ default: m.TrashBinModal })),
 );
+const AuthPortal = lazy(() =>
+  import('../AuthModal').then((m) => ({ default: m.AuthPortal })),
+);
+const AccountSettingsModal = lazy(() =>
+  import('../AccountSettingsModal').then((m) => ({ default: m.AccountSettingsModal })),
+);
 
 function ViewChunkFallback() {
   return <BeyondEarthSplash mode="inline" />;
@@ -162,6 +172,9 @@ export function WorkspaceShell({
 
   // 3-tier responsive layout: compact (<1024px drawers), medium (1024–1359px left docked + right drawer), wide (>=1360px both docked)
   const [layoutMode, setLayoutMode] = useState<WorkspaceLayoutMode>(readInitialLayoutMode);
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window === 'undefined' ? 1440 : window.innerWidth,
+  );
   const [leftOpen, setLeftOpen] = useState<boolean>(
     () => getDefaultPaneState(readInitialLayoutMode()).leftOpen,
   );
@@ -170,6 +183,15 @@ export function WorkspaceShell({
   );
   const leftDocked = layoutMode !== 'compact';
   const rightDocked = layoutMode === 'wide';
+  const [preferredStudioWidth, setPreferredStudioWidth] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('be_study_studio_width_v1'));
+      return Number.isFinite(saved) && saved >= 320 ? saved : STUDIO_DEFAULT_WIDTH;
+    } catch {
+      return STUDIO_DEFAULT_WIDTH;
+    }
+  });
+  const [isResizingStudio, setIsResizingStudio] = useState(false);
   const [zenMode, setZenMode] = useState(false);
   const [atmosphere, setAtmosphere] = useState<StudyAtmosphereId>(() => loadStudyAtmosphere());
   const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(() => haptics.isEnabled());
@@ -181,9 +203,18 @@ export function WorkspaceShell({
   const [starterPacksOpen, setStarterPacksOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [trashOpen, setTrashOpen] = useState(false);
+  const [authModal, setAuthModal] = useState<{ open: boolean; mode: 'login' | 'signup' }>({
+    open: false,
+    mode: 'login',
+  });
+  const [accountSettingsOpen, setAccountSettingsOpen] = useState(false);
   const [coachOpen, setCoachOpen] = useState(false);
   const [requestedStudioTab, setRequestedStudioTab] = useState<{
     tab: StudioTabId;
+    nonce: number;
+  } | null>(null);
+  const [feynmanTopic, setFeynmanTopic] = useState<{
+    topic: string;
     nonce: number;
   } | null>(null);
   const [trashedNotes, setTrashedNotes] = useState<TrashedNoteEntry[]>(() => loadTrashedNotes());
@@ -206,7 +237,7 @@ export function WorkspaceShell({
   const [sessionProgress, setSessionProgress] = useState({
     editedNote: false,
     usedAi: false,
-    reviewedCard: false,
+    usedSummaryOrMap: false,
     completedQuiz: false,
   });
   const [shareModal, setShareModal] = useState<{
@@ -312,6 +343,15 @@ export function WorkspaceShell({
     [navigateWorkspace],
   );
 
+  const handlePracticeWeakTopic = useCallback(
+    (topic: string) => {
+      haptics.tap();
+      setFeynmanTopic({ topic, nonce: Date.now() });
+      navigateWorkspace({ view: 'feynman' });
+    },
+    [navigateWorkspace],
+  );
+
   const handleSelectNote = useCallback(
     (noteId: string, switchToEditor = true) => {
       const found = workspaceRef.current.notes.find((n) => n.id === noteId);
@@ -341,7 +381,9 @@ export function WorkspaceShell({
     const mqMedium = window.matchMedia(`(min-width: ${WORKSPACE_MEDIUM_MIN_WIDTH}px)`);
     const mqWide = window.matchMedia(`(min-width: ${WORKSPACE_WIDE_MIN_WIDTH}px)`);
     const syncViewport = () => {
-      const nextMode = computeWorkspaceLayoutMode(window.innerWidth);
+      const w = window.innerWidth;
+      setViewportWidth(w);
+      const nextMode = computeWorkspaceLayoutMode(w);
       setLayoutMode((prev) => {
         if (prev === nextMode) return prev;
         const defaults = getDefaultPaneState(nextMode);
@@ -396,15 +438,20 @@ export function WorkspaceShell({
     };
   }, []);
 
-  // Sync Tailwind dark mode class in one clean, synchronized frame
+  // Sync Tailwind dark mode class + color-scheme meta/style atomically in one frame
   useEffect(() => {
     const root = document.documentElement;
-    const isDark = workspace.profile.theme === 'dark';
+    const targetTheme = workspace.profile.theme === 'dark' ? 'dark' : 'light';
+    const isDark = targetTheme === 'dark';
     const currentlyDark = root.classList.contains('dark');
-    if (currentlyDark === isDark) return;
+
+    if (currentlyDark === isDark) {
+      applyDocumentTheme(targetTheme);
+      return;
+    }
 
     root.classList.add('theme-switching');
-    root.classList.toggle('dark', isDark);
+    applyDocumentTheme(targetTheme);
     // Force style recalculation so all backgrounds snap together before restoring micro-transitions
     void root.offsetHeight;
     let raf2 = 0;
@@ -422,29 +469,40 @@ export function WorkspaceShell({
 
   useEffect(() => {
     return () => {
-      document.documentElement.classList.remove('dark');
+      applyDocumentTheme('light');
       document.documentElement.classList.remove('theme-switching');
     };
   }, []);
 
-  // Sync with Cloud SQL when user signs in via Google
+  // Sync workspace with signed-in account
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
+    setWorkspace((prev) =>
+      prev.profile.displayName === user.displayName
+        ? prev
+        : { ...prev, profile: { ...prev.profile, displayName: user.displayName } },
+    );
     (async () => {
       const token = await getToken();
       if (!token || cancelled) return;
       try {
         const remote = await cloudWorkspaceApi.load(token);
         if (!cancelled && remote.subjects?.length) {
-          setWorkspace(remote);
+          setWorkspace({
+            ...remote,
+            profile: {
+              ...remote.profile,
+              displayName: user.displayName || remote.profile.displayName,
+            },
+          });
           setActiveSubjectId((prev) =>
             remote.subjects.some((s) => s.id === prev) ? prev : remote.subjects[0].id,
           );
           setActiveNoteId((prev) =>
             remote.notes.some((n) => n.id === prev) ? prev : remote.notes[0]?.id || '',
           );
-          notify('Synced workspace with your Google account.');
+          notify('Synced workspace with your account.');
         }
       } catch (err) {
         console.warn('Workspace sync fallback to local cache:', err);
@@ -479,7 +537,9 @@ export function WorkspaceShell({
         e.preventDefault();
         setShortcutsOpen((v) => !v);
       } else if (e.key === 'Escape') {
-        if (paletteOpen) setPaletteOpen(false);
+        if (authModal.open) setAuthModal((prev) => ({ ...prev, open: false }));
+        else if (accountSettingsOpen) setAccountSettingsOpen(false);
+        else if (paletteOpen) setPaletteOpen(false);
         else if (trashOpen) setTrashOpen(false);
         else if (shortcutsOpen) setShortcutsOpen(false);
         else if (focusModalOpen) setFocusModalOpen(false);
@@ -501,6 +561,8 @@ export function WorkspaceShell({
     rightDocked,
     leftOpen,
     rightOpen,
+    authModal.open,
+    accountSettingsOpen,
     paletteOpen,
     trashOpen,
     shortcutsOpen,
@@ -526,8 +588,8 @@ export function WorkspaceShell({
   );
 
   const allWeakSpots = useMemo(
-    () => computeWeakSpots(null, workspace.flashcards, workspace.quizAttempts),
-    [workspace.flashcards, workspace.quizAttempts],
+    () => computeWeakSpots(null, workspace.quizAttempts),
+    [workspace.quizAttempts],
   );
 
   // ---------------- MUTATION HANDLERS ----------------
@@ -716,16 +778,10 @@ export function WorkspaceShell({
         subjectId: targetSubjectId,
         updatedAt: new Date().toISOString(),
       };
-      const updatedCards = workspaceRef.current.flashcards
-        .filter((c) => c.noteId === noteId)
-        .map((c) => ({ ...c, subjectId: targetSubjectId }));
 
       setWorkspace((prev) => ({
         ...prev,
         notes: prev.notes.map((n) => (n.id === noteId ? movedNote : n)),
-        flashcards: prev.flashcards.map((c) =>
-          c.noteId === noteId ? { ...c, subjectId: targetSubjectId } : c,
-        ),
       }));
       navigateWorkspace({
         subjectId: targetSubjectId,
@@ -734,9 +790,6 @@ export function WorkspaceShell({
       });
       void syncCloud(async (t) => {
         await cloudWorkspaceApi.saveNote(t, movedNote);
-        if (updatedCards.length > 0) {
-          await cloudWorkspaceApi.saveFlashcards(t, updatedCards);
-        }
       });
       notify(`Moved "${movedNote.title}" to ${targetSubject.name}.`);
     },
@@ -772,17 +825,9 @@ export function WorkspaceShell({
         subjectId: restoredSubjectId,
         updatedAt: new Date().toISOString(),
       };
-      const restoredCards: Flashcard[] = entry.flashcards.map((c) => ({
-        ...c,
-        subjectId: restoredSubjectId,
-      }));
       setWorkspace((prev) => ({
         ...prev,
         notes: [restoredNote, ...prev.notes.filter((n) => n.id !== restoredNote.id)],
-        flashcards: [
-          ...restoredCards,
-          ...prev.flashcards.filter((c) => !restoredCards.some((rc) => rc.id === c.id)),
-        ],
       }));
       setTrashedNotes((prev) => prev.filter((e) => e.note.id !== noteId));
       navigateWorkspace({
@@ -792,9 +837,6 @@ export function WorkspaceShell({
       });
       void syncCloud(async (t) => {
         await cloudWorkspaceApi.saveNote(t, restoredNote);
-        if (restoredCards.length > 0) {
-          await cloudWorkspaceApi.saveFlashcards(t, restoredCards);
-        }
       });
       notify(`Restored "${restoredNote.title}" from Trash.`);
     },
@@ -804,12 +846,10 @@ export function WorkspaceShell({
   const handleDeleteNote = useCallback(
     (noteId: string) => {
       const target = workspaceRef.current.notes.find((n) => n.id === noteId);
-      const linkedCards = workspaceRef.current.flashcards.filter((c) => c.noteId === noteId);
       let trashedEntry: TrashedNoteEntry | undefined;
       if (target) {
         trashedEntry = {
           note: target,
-          flashcards: linkedCards,
           deletedAt: new Date().toISOString(),
         };
         setTrashedNotes((prev) => [trashedEntry!, ...prev.filter((e) => e.note.id !== noteId)]);
@@ -823,7 +863,6 @@ export function WorkspaceShell({
       setWorkspace((prev) => ({
         ...prev,
         notes: prev.notes.filter((n) => n.id !== noteId),
-        flashcards: prev.flashcards.filter((c) => c.noteId !== noteId),
       }));
       if (activeNoteId === noteId) {
         setActiveNoteId(nextNoteId);
@@ -925,7 +964,6 @@ export function WorkspaceShell({
         ...prev,
         subjects: prev.subjects.filter((s) => s.id !== subjectId),
         notes: prev.notes.filter((n) => n.subjectId !== subjectId),
-        flashcards: prev.flashcards.filter((c) => c.subjectId !== subjectId),
         quizAttempts: prev.quizAttempts.filter((q) => q.subjectId !== subjectId),
       }));
       if (activeSubjectId === subjectId) {
@@ -950,19 +988,10 @@ export function WorkspaceShell({
         folder: bundle.note.folder || 'Shared Imports',
         updatedAt: new Date().toISOString(),
       };
-      const today = new Date().toISOString().slice(0, 10);
-      const importedCards: Flashcard[] = (bundle.flashcards || []).map((c, idx) => ({
-        ...c,
-        id: `fc-shared-${Date.now()}-${idx}`,
-        subjectId: targetSubjectId,
-        noteId: newNoteId,
-        nextReviewAt: today,
-      }));
 
       setWorkspace((prev) => ({
         ...prev,
         notes: [importedNote, ...prev.notes],
-        flashcards: [...importedCards, ...prev.flashcards],
       }));
       navigateWorkspace({
         subjectId: targetSubjectId,
@@ -977,16 +1006,9 @@ export function WorkspaceShell({
 
       void syncCloud(async (t) => {
         await cloudWorkspaceApi.saveNote(t, importedNote);
-        if (importedCards.length > 0) {
-          await cloudWorkspaceApi.saveFlashcards(t, importedCards);
-        }
       });
 
-      notify(
-        `Imported "${importedNote.title}"${
-          importedCards.length > 0 ? ` + ${importedCards.length} flashcards` : ''
-        }.`,
-      );
+      notify(`Imported "${importedNote.title}".`);
     },
     [navigateWorkspace, syncCloud, notify],
   );
@@ -1013,30 +1035,6 @@ export function WorkspaceShell({
       });
     },
     [activeNote, handleUpdateNote],
-  );
-
-  const handleAddFlashcards = useCallback(
-    (cards: Flashcard[]) => {
-      setWorkspace((prev) => ({ ...prev, flashcards: [...cards, ...prev.flashcards] }));
-      void syncCloud((t) => cloudWorkspaceApi.saveFlashcards(t, cards));
-    },
-    [syncCloud],
-  );
-
-  const handleUpdateFlashcard = useCallback(
-    (updated: Flashcard) => {
-      const nextXp = workspaceRef.current.profile.xp + 5;
-      setWorkspace((prev) => ({
-        ...prev,
-        flashcards: prev.flashcards.map((c) => (c.id === updated.id ? updated : c)),
-        profile: { ...prev.profile, xp: prev.profile.xp + 5 },
-      }));
-      void syncCloud(async (t) => {
-        await cloudWorkspaceApi.saveFlashcards(t, [updated]);
-        await cloudWorkspaceApi.updateProfile(t, { xp: nextXp });
-      });
-    },
-    [syncCloud],
   );
 
   const handleAwardXp = useCallback(
@@ -1077,11 +1075,24 @@ export function WorkspaceShell({
   );
 
   const handleToggleTheme = useCallback(() => {
-    const nextTheme = workspaceRef.current.profile.theme === 'dark' ? 'light' : 'dark';
-    setWorkspace((prev) => ({
-      ...prev,
-      profile: { ...prev.profile, theme: nextTheme },
-    }));
+    const nextTheme: 'light' | 'dark' =
+      workspaceRef.current.profile.theme === 'dark' ? 'light' : 'dark';
+    const root = document.documentElement;
+    root.classList.add('theme-switching');
+    applyDocumentTheme(nextTheme);
+    void root.offsetHeight;
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        root.classList.remove('theme-switching');
+      });
+    });
+    const nextSnapshot: WorkspaceSnapshot = {
+      ...workspaceRef.current,
+      profile: { ...workspaceRef.current.profile, theme: nextTheme },
+    };
+    workspaceRef.current = nextSnapshot;
+    saveLocalWorkspace(nextSnapshot);
+    setWorkspace(nextSnapshot);
     void syncCloud((t) => cloudWorkspaceApi.updateProfile(t, { theme: nextTheme }));
   }, [syncCloud]);
 
@@ -1104,7 +1115,6 @@ export function WorkspaceShell({
         ...prev,
         subjects: [built.subject, ...prev.subjects],
         notes: [...built.notes, ...prev.notes],
-        flashcards: [...built.flashcards, ...prev.flashcards],
       }));
       setActiveSubjectId(built.subject.id);
       if (built.notes[0]) setActiveNoteId(built.notes[0].id);
@@ -1114,11 +1124,8 @@ export function WorkspaceShell({
         for (const n of built.notes) {
           await cloudWorkspaceApi.saveNote(token, n);
         }
-        if (built.flashcards.length) {
-          await cloudWorkspaceApi.saveFlashcards(token, built.flashcards);
-        }
       });
-      notify(`Loaded "${pack.title}" starter pack with notes and flashcards!`);
+      notify(`Loaded "${pack.title}" starter pack into your workspace!`);
     },
     [syncCloud, notify],
   );
@@ -1180,11 +1187,6 @@ export function WorkspaceShell({
     }
   }, []);
 
-  const subjectFlashcards = useMemo(
-    () => workspace.flashcards.filter((c) => c.subjectId === activeSubject?.id),
-    [workspace.flashcards, activeSubject?.id],
-  );
-
   const openStudioToTab = useCallback(
     (studioTab: StudioTabId) => {
       if (zenMode) setZenMode(false);
@@ -1197,14 +1199,11 @@ export function WorkspaceShell({
 
   // Live interactive Study Roadmap checklist driven by genuine session actions (never stale 4/4 on arrival)
   const studyCoachSteps: StudyCoachStep[] = useMemo(() => {
-    const todayStr = new Date().toISOString().slice(0, 10);
-    const dueCardsCount = workspace.flashcards.filter((c) => c.nextReviewAt <= todayStr).length;
     const evaluated = evaluateSessionChecklist({
       editedOrCreatedNoteThisSession: sessionProgress.editedNote,
       usedAiOrResearchThisSession: sessionProgress.usedAi,
-      reviewedFlashcardThisSession: sessionProgress.reviewedCard,
+      usedSummaryOrMapThisSession: sessionProgress.usedSummaryOrMap,
       completedQuizOrExamThisSession: sessionProgress.completedQuiz,
-      dueCardsCount,
       noteCount: workspace.notes.length,
     });
 
@@ -1225,10 +1224,13 @@ export function WorkspaceShell({
           openStudioToTab('chat');
         },
       },
-      'step-cards': {
-        title: 'Flip & rate flashcards',
-        actionLabel: 'Study Cards',
-        onAction: () => openStudioToTab('flashcards'),
+      'step-summary': {
+        title: 'Summarize or map key ideas',
+        actionLabel: 'Open Summary',
+        onAction: () => {
+          setSessionProgress((p) => (p.usedSummaryOrMap ? p : { ...p, usedSummaryOrMap: true }));
+          openStudioToTab('summary');
+        },
       },
       'step-quiz': {
         title: 'Test yourself with a quiz',
@@ -1247,7 +1249,6 @@ export function WorkspaceShell({
     }));
   }, [
     workspace.notes.length,
-    workspace.flashcards,
     sessionProgress,
     handleSwitchView,
     openStudioToTab,
@@ -1418,18 +1419,9 @@ export function WorkspaceShell({
     [handleInsertBlockToActiveNote],
   );
 
-  const handleStudioUpdateFlashcard = useCallback(
-    (card: Flashcard) => {
-      setSessionProgress((p) => (p.reviewedCard ? p : { ...p, reviewedCard: true }));
-      handleUpdateFlashcard(card);
-    },
-    [handleUpdateFlashcard],
-  );
-
-  const handleAddSingleFlashcard = useCallback(
-    (card: Flashcard) => handleAddFlashcards([card]),
-    [handleAddFlashcards],
-  );
+  const handleStudioSummaryOrMapUsed = useCallback(() => {
+    setSessionProgress((p) => (p.usedSummaryOrMap ? p : { ...p, usedSummaryOrMap: true }));
+  }, []);
 
   const handleOpenCaptureTab = useCallback(
     (tab: 'scan' | 'lecture') => setCaptureModal({ open: true, tab }),
@@ -1444,6 +1436,14 @@ export function WorkspaceShell({
     },
     [handleAwardXp, activeSubject?.id, notify],
   );
+
+  const handleOpenAuth = useCallback((mode: 'login' | 'signup') => {
+    setAuthModal({ open: true, mode });
+  }, []);
+
+  const handleOpenAccountSettings = useCallback(() => {
+    setAccountSettingsOpen(true);
+  }, []);
 
   const sidebarNode = (
     <LeftSidebar
@@ -1473,22 +1473,111 @@ export function WorkspaceShell({
       onOpenShareImport={handleOpenShareImport}
       onOpenStarterPacks={handleOpenStarterPacks}
       onOpenTrash={handleOpenTrash}
+      onOpenAuth={handleOpenAuth}
+      onOpenAccountSettings={handleOpenAccountSettings}
       onBackToHero={onBackToHero}
     />
   );
+
+  const studioBounds = useMemo(
+    () =>
+      getStudioWidthBounds({
+        viewportWidth,
+        leftSidebarWidth: !zenMode && leftDocked && leftOpen ? 240 : 0,
+        isDrawer: !rightDocked,
+      }),
+    [viewportWidth, zenMode, leftDocked, leftOpen, rightDocked],
+  );
+
+  const effectiveStudioWidth = useMemo(
+    () =>
+      clampStudioWidth(preferredStudioWidth, {
+        viewportWidth,
+        leftSidebarWidth: !zenMode && leftDocked && leftOpen ? 240 : 0,
+        isDrawer: !rightDocked,
+      }),
+    [preferredStudioWidth, viewportWidth, zenMode, leftDocked, leftOpen, rightDocked],
+  );
+
+  const handleResizeStudioWidth = useCallback(
+    (nextWidth: number) => {
+      const clamped = Math.round(
+        Math.min(studioBounds.max, Math.max(studioBounds.min, nextWidth)),
+      );
+      setPreferredStudioWidth(clamped);
+    },
+    [studioBounds.min, studioBounds.max],
+  );
+
+  const handleResizeStudioStart = useCallback(() => {
+    setIsResizingStudio(true);
+  }, []);
+
+  const handleResizeStudioEnd = useCallback(
+    (finalWidth: number) => {
+      setIsResizingStudio(false);
+      const clamped = Math.round(
+        Math.min(studioBounds.max, Math.max(studioBounds.min, finalWidth)),
+      );
+      setPreferredStudioWidth(clamped);
+      try {
+        localStorage.setItem('be_study_studio_width_v1', String(clamped));
+      } catch {
+        // ignore storage quota
+      }
+    },
+    [studioBounds.min, studioBounds.max],
+  );
+
+  const handleToggleExpandStudio = useCallback(() => {
+    haptics.soft();
+    const isCurrentlyWide = effectiveStudioWidth >= Math.min(studioBounds.max, STUDIO_EXPANDED_WIDTH - 40);
+    const nextTarget = isCurrentlyWide
+      ? STUDIO_DEFAULT_WIDTH
+      : Math.min(studioBounds.max, STUDIO_EXPANDED_WIDTH);
+    const clamped = Math.round(Math.min(studioBounds.max, Math.max(studioBounds.min, nextTarget)));
+    setPreferredStudioWidth(clamped);
+    try {
+      localStorage.setItem('be_study_studio_width_v1', String(clamped));
+    } catch {
+      // ignore storage quota
+    }
+  }, [effectiveStudioWidth, studioBounds.min, studioBounds.max]);
+
+  const handleResetStudioWidth = useCallback(() => {
+    haptics.soft();
+    const clamped = Math.round(
+      Math.min(studioBounds.max, Math.max(studioBounds.min, STUDIO_DEFAULT_WIDTH)),
+    );
+    setPreferredStudioWidth(clamped);
+    try {
+      localStorage.setItem('be_study_studio_width_v1', String(clamped));
+    } catch {
+      // ignore storage quota
+    }
+  }, [studioBounds.min, studioBounds.max]);
 
   const studioNode = (
     <AIStudyStudio
       activeNote={activeNote}
       activeSubject={activeSubject}
       allNotes={workspace.notes}
-      flashcards={workspace.flashcards}
       isDrawer={!rightDocked}
+      isVisible={rightOpen && !zenMode}
+      panelWidth={effectiveStudioWidth}
+      minWidth={studioBounds.min}
+      maxWidth={studioBounds.max}
+      isResizing={isResizingStudio}
+      onResizeStart={handleResizeStudioStart}
+      onResizeWidth={handleResizeStudioWidth}
+      onResizeEnd={handleResizeStudioEnd}
+      onToggleExpandWidth={handleToggleExpandStudio}
+      onResetWidth={handleResetStudioWidth}
       requestedTab={requestedStudioTab}
       onCloseDrawer={!rightDocked ? handleCloseRightDrawer : undefined}
       onInsertBlock={handleStudioInsertBlock}
-      onAddFlashcards={handleAddFlashcards}
-      onUpdateFlashcard={handleStudioUpdateFlashcard}
+      onInsertBlocks={handleInsertBlocksToActiveNote}
+      onSummaryOrMapUsed={handleStudioSummaryOrMapUsed}
       onRecordQuizAttempt={handleRecordQuizAttempt}
       onHighlightConcept={handleHighlightConcept}
       onNotify={notify}
@@ -1498,7 +1587,7 @@ export function WorkspaceShell({
   return (
     <div
       data-atmosphere={atmosphere}
-      className="relative w-full h-dvh flex flex-col overflow-hidden bg-[var(--be-env-canvas)] text-slate-900 dark:text-slate-100"
+      className="relative w-full h-full flex flex-col overflow-clip pt-safe pl-safe pr-safe bg-[var(--be-env-canvas)] text-slate-900 dark:text-slate-100"
     >
       {/* Subtle Ambient Study Environment Backdrop */}
       <StudyAtmosphere atmosphere={atmosphere} />
@@ -1557,7 +1646,7 @@ export function WorkspaceShell({
       </AnimatePresence>
 
       {/* Main 3-Pane Body (Responsive Docked Panes + Smooth Compositor Slide-Over Drawers) */}
-      <div className="relative z-10 flex-1 flex min-h-0 overflow-hidden">
+      <div className="relative z-10 flex-1 flex min-h-0 overflow-clip">
         {/* Docked Left Sidebar (>= 1024px: Landscape Tablets, Laptops & Monitors) */}
         <AnimatePresence initial={false}>
           {!zenMode && leftDocked && leftOpen && (
@@ -1579,7 +1668,7 @@ export function WorkspaceShell({
           <>
             <div
               onClick={handleCloseLeftDrawer}
-              className={`no-print fixed inset-0 top-12 z-30 bg-slate-950/45 transition-opacity duration-150 ${
+              className={`no-print fixed inset-0 top-[calc(3rem+env(safe-area-inset-top,0px))] z-30 bg-slate-950/45 transition-opacity duration-150 ${
                 leftOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
               }`}
               aria-hidden="true"
@@ -1587,7 +1676,7 @@ export function WorkspaceShell({
             <div
               aria-hidden={!leftOpen}
               inert={!leftOpen ? true : undefined}
-              className={`no-print fixed top-12 bottom-0 left-0 z-40 shadow-2xl will-change-transform transition-[transform,visibility] duration-180 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+              className={`no-print fixed top-[calc(3rem+env(safe-area-inset-top,0px))] bottom-0 left-0 z-40 shadow-2xl will-change-transform transition-[transform,visibility] duration-180 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                 leftOpen ? 'translate-x-0 visible pointer-events-auto' : '-translate-x-full invisible pointer-events-none'
               }`}
             >
@@ -1597,14 +1686,14 @@ export function WorkspaceShell({
         )}
 
         {/* Center Canvas (Editor or Lazy-Loaded Mastery Suite Views — instant zero-wait view switching) */}
-        <main className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+        <main className="flex-1 flex flex-col min-w-0 min-h-0 overflow-clip">
           <Suspense fallback={<ViewChunkFallback />}>
             <motion.div
               key={activeView}
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
-              className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.14, ease: 'easeOut' }}
+              className="flex-1 flex flex-col min-w-0 min-h-0 overflow-clip"
             >
                 {activeView === 'editor' && (
                   <SmartNoteEditor
@@ -1625,7 +1714,6 @@ export function WorkspaceShell({
                     onOpenExport={handleOpenExport}
                     onImportFileNote={handleSaveGeneratedNote}
                     onUpdateNote={handleEditorUpdateNote}
-                    onAddFlashcard={handleAddSingleFlashcard}
                     onOpenCaptureModal={handleOpenCaptureTab}
                     onNotify={notify}
                   />
@@ -1668,6 +1756,7 @@ export function WorkspaceShell({
                   <FeynmanModeView
                     activeNote={activeNote}
                     allNotes={workspace.notes}
+                    initialTopic={feynmanTopic}
                     onAwardXp={(xpDelta, act, sid) => handleAwardXp(xpDelta, act, sid, 15)}
                     onNotify={notify}
                   />
@@ -1688,10 +1777,10 @@ export function WorkspaceShell({
                     subjects={workspace.subjects}
                     activeSubjectId={activeSubject?.id || ''}
                     notes={workspace.notes}
-                    flashcards={workspace.flashcards}
                     quizAttempts={workspace.quizAttempts}
                     onUpdateSubject={handleUpdateSubject}
                     onJumpToView={handleSwitchView}
+                    onPracticeTopic={handlePracticeWeakTopic}
                   />
                 )}
 
@@ -1704,12 +1793,12 @@ export function WorkspaceShell({
                   />
                 )}
 
-                {activeView === 'rubric-checker' && <RubricCheckerView />}
+                {activeView === 'rubric-checker' && <RubricCheckerView activeNote={activeNote} />}
 
                 {activeView === 'analytics' && (
                   <ProgressAnalyticsView
                     subjects={workspace.subjects}
-                    flashcards={workspace.flashcards}
+                    notes={workspace.notes}
                     quizAttempts={workspace.quizAttempts}
                     studyLogs={workspace.studyLogs}
                     streakDays={workspace.profile.streakDays}
@@ -1720,15 +1809,19 @@ export function WorkspaceShell({
           </Suspense>
         </main>
 
-        {/* Docked Right AI Study Studio (>= 1360px: Wide Laptops & Monitors) */}
+        {/* Docked Right AI Study Studio (>= 1360px: Wide Laptops & Monitors, smoothly resizable) */}
         <AnimatePresence initial={false}>
           {!zenMode && rightDocked && rightOpen && (
             <motion.div
               key="desktop-right-studio"
               initial={{ width: 0, opacity: 0 }}
-              animate={{ width: 356, opacity: 1 }}
+              animate={{ width: effectiveStudioWidth, opacity: 1 }}
               exit={{ width: 0, opacity: 0 }}
-              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              transition={
+                isResizingStudio
+                  ? { duration: 0 }
+                  : { duration: 0.16, ease: [0.16, 1, 0.3, 1] }
+              }
               className="no-print shrink-0 h-full overflow-hidden [contain:layout_style]"
             >
               {studioNode}
@@ -1741,7 +1834,7 @@ export function WorkspaceShell({
           <>
             <div
               onClick={handleCloseRightDrawer}
-              className={`no-print fixed inset-0 top-12 z-30 bg-slate-950/45 transition-opacity duration-150 ${
+              className={`no-print fixed inset-0 top-[calc(3rem+env(safe-area-inset-top,0px))] z-30 bg-slate-950/45 transition-opacity duration-150 ${
                 rightOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
               }`}
               aria-hidden="true"
@@ -1749,7 +1842,7 @@ export function WorkspaceShell({
             <div
               aria-hidden={!rightOpen}
               inert={!rightOpen ? true : undefined}
-              className={`no-print fixed top-12 bottom-0 right-0 z-40 shadow-2xl will-change-transform transition-[transform,visibility] duration-180 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+              className={`no-print fixed top-[calc(3rem+env(safe-area-inset-top,0px))] bottom-0 right-0 max-w-[min(92vw,720px)] z-40 shadow-2xl will-change-transform transition-[transform,visibility] duration-180 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                 rightOpen ? 'translate-x-0 visible pointer-events-auto' : 'translate-x-full invisible pointer-events-none'
               }`}
             >
@@ -1786,6 +1879,9 @@ export function WorkspaceShell({
             onSwitchView={handleSwitchView}
             onToggleTheme={handleToggleThemeWithHaptic}
             onToggleZen={handleToggleZen}
+            onOpenFocus={handleOpenFocus}
+            onOpenCapture={handleOpenImportScan}
+            onOpenExport={handleOpenExport}
             onOpenTrash={handleOpenTrash}
             onOpenShortcuts={handleOpenShortcuts}
           />
@@ -1806,7 +1902,6 @@ export function WorkspaceShell({
             open={exportModalOpen}
             onClose={() => setExportModalOpen(false)}
             activeNote={activeNote}
-            subjectFlashcards={subjectFlashcards}
             onOpenShareImport={() => {
               setExportModalOpen(false);
               setShareModal({ open: true, bundle: null });
@@ -1862,6 +1957,28 @@ export function WorkspaceShell({
             onRestore={(noteId) => handleRestoreNote(noteId)}
             onPermanentDelete={handlePermanentDeleteNote}
             onEmptyTrash={handleEmptyTrash}
+          />
+        )}
+
+        {authModal.open && (
+          <AuthPortal
+            mode={authModal.mode}
+            variant="modal"
+            open={authModal.open}
+            onModeChange={(nextMode) => setAuthModal({ open: true, mode: nextMode })}
+            onClose={() => setAuthModal((prev) => ({ ...prev, open: false }))}
+            onSuccess={(signedInUser) => {
+              setAuthModal((prev) => ({ ...prev, open: false }));
+              notify(`Welcome, ${signedInUser.displayName}!`);
+            }}
+          />
+        )}
+
+        {accountSettingsOpen && (
+          <AccountSettingsModal
+            open={accountSettingsOpen}
+            onClose={() => setAccountSettingsOpen(false)}
+            onNotify={notify}
           />
         )}
       </Suspense>

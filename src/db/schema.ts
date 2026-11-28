@@ -13,10 +13,24 @@ export const users = pgTable('users', {
   uid: text('uid').primaryKey(),
   email: text('email').notNull(),
   displayName: text('display_name').notNull().default('Student'),
+  passwordHash: text('password_hash'),
+  authProvider: text('auth_provider').notNull().default('google'),
   streakDays: integer('streak_days').notNull().default(4),
   xp: integer('xp').notNull().default(420),
   theme: text('theme').notNull().default('light'),
   lastStudyDate: text('last_study_date').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const userSessions = pgTable('user_sessions', {
+  id: text('id').primaryKey(),
+  userUid: text('user_uid')
+    .references(() => users.uid, { onDelete: 'cascade' })
+    .notNull(),
+  tokenHash: text('token_hash').notNull().unique(),
+  userAgent: text('user_agent').notNull().default(''),
+  expiresAt: timestamp('expires_at').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -101,11 +115,16 @@ export const studyLogs = pgTable('study_logs', {
 });
 
 export const usersRelations = relations(users, ({ many }) => ({
+  sessions: many(userSessions),
   subjects: many(subjects),
   notes: many(notes),
   flashcards: many(flashcards),
   quizAttempts: many(quizAttempts),
   studyLogs: many(studyLogs),
+}));
+
+export const userSessionsRelations = relations(userSessions, ({ one }) => ({
+  owner: one(users, { fields: [userSessions.userUid], references: [users.uid] }),
 }));
 
 export const subjectsRelations = relations(subjects, ({ one, many }) => ({

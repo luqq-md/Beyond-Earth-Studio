@@ -46,6 +46,7 @@ import { haptics } from '../../services/haptics';
 import { exportNoteToMarkdown } from '../../services/workspaceStorage';
 import {
   addTableColumn,
+  computeVerticalScrollTarget,
   copyTextToClipboard,
   cycleListIndex,
   estimateTextareaRows,
@@ -53,9 +54,11 @@ import {
   removeTableRow,
   sanitizeTagInput,
 } from '../../utils/workspaceHelpers';
+import { hasBlockMarkdownSyntax, markdownToNoteBlocks } from '../../utils/markdownParser';
 import { LatexBlock, RichMathText } from './LatexBlock';
+import { MarkdownMathRenderer } from './MarkdownMathRenderer';
 import { NotePageTabsBar } from './NotePageTabsBar';
-import type { BlockType, Flashcard, Note, NoteBlock, Subject } from '../../types/workspace';
+import type { BlockType, Note, NoteBlock, Subject } from '../../types/workspace';
 
 interface SmartNoteEditorProps {
   note: Note | null;
@@ -75,7 +78,6 @@ interface SmartNoteEditorProps {
   onOpenExport?: () => void;
   onImportFileNote?: (title: string, blocks: NoteBlock[]) => void;
   onUpdateNote: (updated: Note) => void;
-  onAddFlashcard: (card: Flashcard) => void;
   onOpenCaptureModal: (tab: 'scan' | 'lecture') => void;
   onNotify: (msg: string) => void;
 }
@@ -92,55 +94,10 @@ const TRANSLATE_LANGUAGES = [
 ] as const;
 
 function parseTextToBlocks(rawText: string): NoteBlock[] {
-  const lines = rawText.replace(/\r\n/g, '\n').split('\n');
-  const blocks: NoteBlock[] = [];
   const ts = Date.now();
-  let paraBuf: string[] = [];
-
-  const flushPara = () => {
-    const joined = paraBuf.join('\n').trim();
-    if (joined) {
-      blocks.push({ id: `imp-${ts}-${blocks.length}`, type: 'paragraph', content: joined });
-    }
-    paraBuf = [];
-  };
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line) {
-      flushPara();
-      continue;
-    }
-    if (/^#{1,3}\s+/.test(line)) {
-      flushPara();
-      blocks.push({
-        id: `imp-${ts}-${blocks.length}`,
-        type: 'heading',
-        content: line.replace(/^#{1,3}\s+/, '').trim(),
-      });
-    } else if (/^[-*]\s+\[( |x|X)\]\s+/.test(line)) {
-      flushPara();
-      const checked = /^[-*]\s+\[(x|X)\]/.test(line);
-      blocks.push({
-        id: `imp-${ts}-${blocks.length}`,
-        type: 'checklist',
-        checked,
-        content: line.replace(/^[-*]\s+\[( |x|X)\]\s+/, '').trim(),
-      });
-    } else if (line.startsWith('$$') && line.endsWith('$$') && line.length > 4) {
-      flushPara();
-      blocks.push({
-        id: `imp-${ts}-${blocks.length}`,
-        type: 'latex',
-        content: line.slice(2, -2).trim(),
-      });
-    } else {
-      paraBuf.push(rawLine);
-    }
-  }
-  flushPara();
-  return blocks.length > 0
-    ? blocks
+  const parsed = markdownToNoteBlocks(rawText.replace(/\r\n/g, '\n'), `imp-${ts}`);
+  return parsed.length > 0
+    ? parsed
     : [{ id: `imp-${ts}-0`, type: 'paragraph', content: rawText.trim() || 'Imported note' }];
 }
 
@@ -211,7 +168,6 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
   onOpenExport,
   onImportFileNote,
   onUpdateNote,
-  onAddFlashcard,
   onOpenCaptureModal,
   onNotify,
 }: SmartNoteEditorProps) {
@@ -254,6 +210,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
     text: string;
   } | null>(null);
 
+  const editorScrollRef = useRef<HTMLDivElement | null>(null);
   const blockRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
   const selectionBarRef = useRef<HTMLDivElement | null>(null);
@@ -334,15 +291,31 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
     setEditingBlockId(null);
     setPageMenuOpen(false);
     setInlineError(null);
+    if (editorScrollRef.current) {
+      editorScrollRef.current.scrollTop = 0;
+    }
   }, [note?.id]);
 
-  // Scroll to matching block when user clicks a Concept Map node
+  // Scroll to matching block inside the editor canvas only (never leaking scroll to outer window/iframe)
   useEffect(() => {
     if (!highlightedKeyword || !note) return;
     const kw = highlightedKeyword.toLowerCase();
     const match = note.blocks.find((b) => b.content.toLowerCase().includes(kw));
-    if (match && blockRefs.current[match.id]) {
-      blockRefs.current[match.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const container = editorScrollRef.current;
+    const targetEl = match ? blockRefs.current[match.id] : null;
+    if (container && targetEl) {
+      const containerRect = container.getBoundingClientRect();
+      const targetRect = targetEl.getBoundingClientRect();
+      const targetTop = computeVerticalScrollTarget({
+        containerScrollTop: container.scrollTop,
+        containerHeight: container.clientHeight,
+        itemTopRelativeToContainer: targetRect.top - containerRect.top,
+        itemHeight: targetRect.height,
+        align: 'center',
+      });
+      if (targetTop !== null) {
+        container.scrollTo({ top: targetTop, behavior: 'smooth' });
+      }
     }
   }, [highlightedKeyword, note]);
 
@@ -358,7 +331,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
 
   if (!note) {
     return (
-      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-[var(--be-env-paper)] transition-colors duration-300">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 h-full overflow-clip bg-[var(--be-env-paper)] transition-colors duration-300">
         {onSelectNote && onCreateNote && onCreateFromTemplate && (
           <NotePageTabsBar
             notes={subjectNotes}
@@ -574,11 +547,11 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
   };
 
   const runHighlightAction = async (
-    action: 'explain-simply' | 'real-world-example' | 'translate' | 'fix-grammar' | 'turn-flashcard',
+    action: 'explain-simply' | 'real-world-example' | 'translate' | 'fix-grammar' | 'quiz',
   ) => {
     if (!selectionState) return;
     setInlineError(null);
-    setAiBusyLabel(`AI: ${action.replace('-', ' ')}...`);
+    setAiBusyLabel(action === 'quiz' ? 'AI: Quick Check...' : `AI: ${action.replace('-', ' ')}...`);
     try {
       const res = await aiClient.inlineAction({
         action,
@@ -586,25 +559,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
         noteContext: `${note.title}\n${notePlainText}`,
         targetLanguage: translateLang,
       });
-      if (action === 'turn-flashcard' && res.flashcard) {
-        const newCard: Flashcard = {
-          id: `fc-${Date.now()}`,
-          subjectId: note.subjectId,
-          noteId: note.id,
-          cardType: 'basic',
-          front: res.flashcard.front,
-          back: res.flashcard.back,
-          subtopic: res.flashcard.subtopic || note.folder,
-          easeFactor: 2.5,
-          intervalDays: 1,
-          repetitions: 0,
-          lapses: 0,
-          nextReviewAt: new Date().toISOString().slice(0, 10),
-        };
-        onAddFlashcard(newCard);
-        onNotify('Flashcard created and added to your SM-2 deck.');
-        setSelectionState(null);
-      } else if (action === 'fix-grammar' && res.result) {
+      if (action === 'fix-grammar' && res.result) {
         const block = note.blocks.find((b) => b.id === selectionState.blockId);
         if (block) {
           updateBlock(block.id, {
@@ -615,7 +570,12 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
         setSelectionState(null);
       } else {
         setSelectionReply({
-          action: action === 'translate' ? `Translated (${translateLang})` : action,
+          action:
+            action === 'translate'
+              ? `Translated (${translateLang})`
+              : action === 'quiz'
+                ? 'Quick Self-Check'
+                : action,
           text: res.result,
         });
       }
@@ -830,7 +790,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
         if (e.currentTarget === e.target) setFileDropActive(false);
       }}
       onDrop={(e) => void handleFileDrop(e)}
-      className="relative flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-[var(--be-env-paper)]"
+      className="relative flex-1 flex flex-col min-w-0 min-h-0 h-full overflow-clip bg-[var(--be-env-paper)]"
     >
       {/* Drag-and-Drop File Import Overlay */}
       {fileDropActive && (
@@ -860,9 +820,9 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
         />
       )}
 
-      {/* Crisp Responsive Editor Action Bar (Zero clipping at 390px mobile and desktop) */}
-      <div className="no-print shrink-0 px-2.5 sm:px-4 py-1 border-b border-[#DCE3EC] dark:border-[#1E2738] flex items-center justify-between gap-2 bg-[var(--be-env-chrome)]">
-        <div className="flex-1 min-w-0 flex items-center gap-1.5">
+      {/* Crisp Responsive Editor Action Bar (Zero clipping at 390px mobile or widened AI chatbar) */}
+      <div className="no-print shrink-0 px-2.5 sm:px-4 py-1 border-b border-[#DCE3EC] dark:border-[#1E2738] flex flex-wrap items-center justify-between gap-x-2 gap-y-1 bg-[var(--be-env-chrome)]">
+        <div className="flex-1 min-w-[140px] flex items-center gap-1.5 overflow-hidden">
           <button
             type="button"
             onClick={() => {
@@ -881,18 +841,27 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
               fill={note.isFavorite ? 'currentColor' : 'none'}
             />
           </button>
-          <input
-            value={note.folder}
-            size={Math.max(8, Math.min(20, (note.folder || 'Folder').length + 1))}
-            onChange={(e) =>
-              onUpdateNote({ ...note, folder: e.target.value, updatedAt: new Date().toISOString() })
-            }
-            aria-label="Note folder name"
-            title="Click to rename folder"
-            className="min-w-0 w-auto max-w-[120px] sm:max-w-[165px] px-1.5 py-0.5 rounded bg-transparent hover:bg-slate-100 dark:hover:bg-[#182233] focus:bg-white dark:focus:bg-[#0D131D] focus:outline-none focus:ring-1 focus:ring-[#3F9E14] text-xs font-medium text-slate-600 dark:text-slate-300 truncate"
-          />
+          <div className="relative inline-flex items-center max-w-[130px] sm:max-w-[175px] min-w-0">
+            <span
+              aria-hidden="true"
+              className="invisible inline-block px-1.5 py-0.5 text-xs font-medium whitespace-pre truncate"
+            >
+              {note.folder || 'Folder'}
+            </span>
+            <input
+              value={note.folder}
+              size={1}
+              placeholder="Folder"
+              onChange={(e) =>
+                onUpdateNote({ ...note, folder: e.target.value, updatedAt: new Date().toISOString() })
+              }
+              aria-label="Note folder name"
+              title="Click to rename folder"
+              className="absolute inset-0 w-full h-full min-w-0 px-1.5 py-0.5 rounded bg-transparent hover:bg-slate-100 dark:hover:bg-[#182233] focus:bg-white dark:focus:bg-[#0D131D] focus:outline-none focus:ring-1 focus:ring-[#3F9E14] text-xs font-medium text-slate-600 dark:text-slate-300 truncate"
+            />
+          </div>
           <span className="hidden md:inline text-slate-300 dark:text-slate-700 shrink-0" aria-hidden="true">·</span>
-          <span className="hidden md:inline font-mono-tabular text-[11px] text-slate-400 whitespace-nowrap shrink-0">
+          <span className="hidden md:inline font-mono-tabular text-[11px] text-slate-400 whitespace-nowrap truncate">
             {wordCount} words · {readMinutes} min
           </span>
         </div>
@@ -1164,7 +1133,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
       </div>
 
       {/* Main Split or Single Canvas (Stacks cleanly on mobile portrait, side-by-side on md+) */}
-      <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
+      <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-clip">
         {/* LEFT/TOP SPLIT PANE: YouTube Lecture or PDF Textbook Annotator */}
         <AnimatePresence initial={false}>
           {splitOpen && (
@@ -1307,7 +1276,10 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
         </AnimatePresence>
 
         {/* RIGHT / PRIMARY CANVAS: Compact High-Density Rich Block + LaTeX Editor */}
-        <div className="print-only-expand flex-1 min-w-0 overflow-y-auto overscroll-contain px-3.5 sm:px-8 py-4 sm:py-6 pb-40">
+        <div
+          ref={editorScrollRef}
+          className="print-only-expand flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain px-3.5 sm:px-8 py-4 sm:py-6 pb-24 sm:pb-28"
+        >
           <div className="max-w-3xl mx-auto space-y-4">
             {/* Note Title & Inline Tags (Light disappearing placeholders when blank) */}
             <div className="space-y-2 border-b border-[#E7EDF5] dark:border-[#1E2738] pb-3">
@@ -1819,7 +1791,11 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                           }}
                           className="rounded-lg px-2 py-1 -mx-2 text-[15px] leading-relaxed text-slate-700 dark:text-slate-200 hover:bg-slate-50/90 dark:hover:bg-[#131B28] transition-colors cursor-text"
                         >
-                          <RichMathText text={block.content} />
+                          {hasBlockMarkdownSyntax(block.content) ? (
+                            <MarkdownMathRenderer text={block.content} />
+                          ) : (
+                            <RichMathText text={block.content} />
+                          )}
                         </div>
                       )
                     )}
@@ -1924,9 +1900,13 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                               if (sel && sel.length >= 4) return;
                               setEditingBlockId(block.id);
                             }}
-                            className="flex-1 text-sm leading-relaxed text-slate-800 dark:text-slate-100 cursor-text"
+                            className="flex-1 min-w-0 text-sm leading-relaxed text-slate-800 dark:text-slate-100 cursor-text"
                           >
-                            <RichMathText text={block.content} />
+                            {hasBlockMarkdownSyntax(block.content) ? (
+                              <MarkdownMathRenderer text={block.content} compact />
+                            ) : (
+                              <RichMathText text={block.content} />
+                            )}
                           </div>
                         )}
                       </div>
@@ -2148,10 +2128,10 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
                       <button
                         type="button"
                         onClick={() => jumpToAnchor(block)}
-                        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#EEF6EA] dark:bg-[#142516] border border-[#C6E4B7] dark:border-[#244329] text-xs font-medium text-[#2A720F] dark:text-[#80FF3B] hover:opacity-90 transition-opacity cursor-pointer"
+                        className="inline-flex max-w-full items-start sm:items-center gap-2 px-3 py-1.5 rounded-lg bg-[#EEF6EA] dark:bg-[#142516] border border-[#C6E4B7] dark:border-[#244329] text-xs font-medium text-left text-[#2A720F] dark:text-[#80FF3B] hover:opacity-90 transition-opacity cursor-pointer"
                       >
-                        <Bookmark className="w-3.5 h-3.5 shrink-0" />
-                        <span className="font-mono-tabular">
+                        <Bookmark className="w-3.5 h-3.5 shrink-0 mt-0.5 sm:mt-0" />
+                        <span className="font-mono-tabular min-w-0 break-words">
                           {block.anchorLabel || block.content}
                         </span>
                       </button>
@@ -2262,7 +2242,7 @@ export const SmartNoteEditor = memo(function SmartNoteEditor({
               { id: 'explain-simply' as const, label: 'Explain Simply' },
               { id: 'real-world-example' as const, label: 'Example' },
               { id: 'fix-grammar' as const, label: 'Fix Grammar' },
-              { id: 'turn-flashcard' as const, label: '+ Flashcard' },
+              { id: 'quiz' as const, label: 'Quick Check' },
             ].map((act) => (
               <button
                 key={act.id}

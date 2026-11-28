@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Camera, FileText, Loader2, Mic, Square, Upload, X } from 'lucide-react';
 import { aiClient } from '../../services/aiClient';
+import { markdownToNoteBlocks } from '../../utils/markdownParser';
+import { isSubmitShortcut } from '../../utils/workspaceHelpers';
 import type { Note, NoteBlock } from '../../types/workspace';
 
 interface CaptureImportModalProps {
@@ -30,18 +32,21 @@ export function CaptureImportModal({
 
   // Lecture recorder state
   const [recording, setRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
   const [liveTranscript, setLiveTranscript] = useState('');
   const [recordedAudioBase64, setRecordedAudioBase64] = useState<string | null>(null);
   const [recordedMime, setRecordedMime] = useState<string>('audio/webm');
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const speechRecRef = useRef<{ stop: () => void } | null>(null);
+  const baseTranscriptRef = useRef<string>('');
   const openRef = useRef(open);
   openRef.current = open;
 
   // Markdown import state
   const [mdTitle, setMdTitle] = useState('');
   const [mdBody, setMdBody] = useState('');
+  const mdFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const safeStopCaptureStreams = () => {
     try {
@@ -80,6 +85,17 @@ export function CaptureImportModal({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
+
+  useEffect(() => {
+    if (!recording) {
+      setRecordSeconds(0);
+      return;
+    }
+    const id = window.setInterval(() => {
+      setRecordSeconds((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [recording]);
 
   useEffect(() => {
     return () => {
@@ -185,23 +201,38 @@ export function CaptureImportModal({
           .SpeechRecognition ||
         (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
       if (SpeechRec) {
+        baseTranscriptRef.current = liveTranscript.trim();
         const rec = new SpeechRec() as {
           continuous: boolean;
           interimResults: boolean;
+          lang: string;
           onresult: (ev: { results: ArrayLike<{ 0: { transcript: string } }> }) => void;
+          onerror: (ev: { error?: string }) => void;
           start: () => void;
           stop: () => void;
         };
         rec.continuous = true;
         rec.interimResults = true;
+        rec.lang = 'en-US';
         rec.onresult = (ev) => {
-          const text = Array.from(ev.results || [])
+          const spoken = Array.from(ev.results || [])
             .map((r) => r?.[0]?.transcript || '')
-            .join(' ');
-          setLiveTranscript(text);
+            .join(' ')
+            .trim();
+          const prefix = baseTranscriptRef.current;
+          setLiveTranscript(prefix ? `${prefix} ${spoken}` : spoken);
         };
-        rec.start();
-        speechRecRef.current = rec;
+        rec.onerror = (ev) => {
+          if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+            setError('Speech preview permission was blocked, but audio is still being recorded for Groq Whisper transcription.');
+          }
+        };
+        try {
+          rec.start();
+          speechRecRef.current = rec;
+        } catch {
+          // Audio MediaRecorder still captures cleanly for Whisper
+        }
       }
     } catch {
       setError('Microphone permission was denied or unavailable. You can also paste lecture notes below.');
@@ -256,34 +287,41 @@ export function CaptureImportModal({
     }
   };
 
+  const handleMarkdownFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setError('Markdown/text file is larger than 2 MB. Please choose a smaller file.');
+      e.target.value = '';
+      return;
+    }
+    setError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = String(reader.result || '');
+      setMdBody(content);
+      if (!mdTitle.trim()) {
+        setMdTitle(file.name.replace(/\.(md|markdown|txt)$/i, '').replace(/[_-]+/g, ' ').trim());
+      }
+    };
+    reader.onerror = () => {
+      setError('Could not read the selected file.');
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
   const importMarkdownNow = () => {
     if (!mdBody.trim()) return;
-    const lines = mdBody.split('\n').filter((l) => l.trim().length > 0);
-    const blocks: NoteBlock[] = lines.map((line, i) => {
-      const trimmed = line.trim();
-      if (trimmed.startsWith('#')) {
-        return { id: `md-${Date.now()}-${i}`, type: 'heading', content: trimmed.replace(/^#+\s*/, '') };
-      }
-      if (trimmed.startsWith('- [ ]') || trimmed.startsWith('- [x]')) {
-        return {
-          id: `md-${Date.now()}-${i}`,
-          type: 'checklist',
-          checked: trimmed.startsWith('- [x]'),
-          content: trimmed.slice(5).trim(),
-        };
-      }
-      if (trimmed.startsWith('$$') && trimmed.endsWith('$$')) {
-        return {
-          id: `md-${Date.now()}-${i}`,
-          type: 'latex',
-          content: trimmed.slice(2, -2).trim(),
-        };
-      }
-      return { id: `md-${Date.now()}-${i}`, type: 'paragraph', content: trimmed };
-    });
+    const ts = Date.now();
+    const parsed = markdownToNoteBlocks(mdBody.replace(/\r\n/g, '\n'), `md-${ts}`);
+    const blocks: NoteBlock[] =
+      parsed.length > 0
+        ? parsed
+        : [{ id: `md-${ts}-0`, type: 'paragraph', content: mdBody.trim() }];
 
     onCreateNoteFromCapture({
-      id: `note-${Date.now()}`,
+      id: `note-${ts}`,
       subjectId,
       folder: 'Imported',
       title: mdTitle.trim() || 'Imported Study Note',
@@ -411,7 +449,9 @@ export function CaptureImportModal({
             <div className="flex items-center justify-between p-4 rounded-xl bg-[#F6F8FB] dark:bg-[#0B1018] border border-[#DCE3EC] dark:border-[#1E2738]">
               <div>
                 <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                  {recording ? 'Recording Classroom Audio...' : 'Live Lecture Recorder'}
+                  {recording
+                    ? `Recording Audio · ${String(Math.floor(recordSeconds / 60)).padStart(2, '0')}:${String(recordSeconds % 60).padStart(2, '0')}`
+                    : 'Live Lecture Recorder'}
                 </p>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Auto-flags phrases like &ldquo;important for the exam&rdquo; as priority callouts
@@ -458,17 +498,40 @@ export function CaptureImportModal({
 
         {tab === 'markdown' && (
           <div className="space-y-3">
-            <input
-              value={mdTitle}
-              onChange={(e) => setMdTitle(e.target.value)}
-              placeholder="Note Title"
-              className="w-full rounded-xl px-3.5 py-2 text-sm bg-[#F8FAFC] dark:bg-[#0D131D] border border-[#DCE3EC] dark:border-[#243044] text-slate-900 dark:text-white focus:outline-none focus:border-[#3F9E14]"
-            />
+            <div className="flex items-center gap-2">
+              <input
+                value={mdTitle}
+                onChange={(e) => setMdTitle(e.target.value)}
+                placeholder="Note Title"
+                className="flex-1 min-w-0 rounded-xl px-3.5 py-2 text-sm bg-[#F8FAFC] dark:bg-[#0D131D] border border-[#DCE3EC] dark:border-[#243044] text-slate-900 dark:text-white focus:outline-none focus:border-[#3F9E14]"
+              />
+              <input
+                ref={mdFileInputRef}
+                type="file"
+                accept=".md,.markdown,.txt,text/markdown,text/plain"
+                onChange={handleMarkdownFileUpload}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => mdFileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F8FAFC] dark:bg-[#172030] border border-[#DCE3EC] dark:border-[#263348] text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-[#3F9E14] dark:hover:border-[#80FF3B] cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>Load .md / .txt</span>
+              </button>
+            </div>
             <textarea
               rows={6}
               value={mdBody}
               onChange={(e) => setMdBody(e.target.value)}
-              placeholder="# Heading&#10;Paste Markdown paragraphs, - [ ] checklists, or $$LaTeX$$ equations..."
+              onKeyDown={(e) => {
+                if (isSubmitShortcut(e) && mdBody.trim()) {
+                  e.preventDefault();
+                  importMarkdownNow();
+                }
+              }}
+              placeholder="# Heading&#10;Paste Markdown tables, code blocks, - [ ] checklists, or $$LaTeX$$ equations... (Ctrl/Cmd+Enter to import)"
               className="w-full rounded-xl p-3 font-mono text-xs bg-[#F8FAFC] dark:bg-[#0D131D] border border-[#DCE3EC] dark:border-[#243044] text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#3F9E14]"
             />
             <button

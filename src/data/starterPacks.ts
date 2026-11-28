@@ -1,4 +1,4 @@
-import type { Flashcard, Note, Subject } from '../types/workspace';
+import type { Note, Subject } from '../types/workspace';
 
 export interface SubjectStarterPack {
   id: 'cs' | 'bio' | 'math-physics' | 'history';
@@ -10,7 +10,6 @@ export interface SubjectStarterPack {
   build: () => {
     subject: Subject;
     notes: Note[];
-    flashcards: Flashcard[];
   };
 }
 
@@ -95,36 +94,6 @@ export const SUBJECT_STARTER_PACKS: SubjectStarterPack[] = [
             ],
           },
         ],
-        flashcards: [
-          {
-            id: `fc-${ts}-1`,
-            subjectId,
-            noteId,
-            cardType: 'cloze',
-            front: 'In the LIATE rule for choosing $u$, {{c1::Logarithmic}} functions have highest priority while {{c1::Exponential}} functions have lowest.',
-            back: 'LIATE = Logarithmic, Inverse trig, Algebraic, Trigonometric, Exponential.',
-            subtopic: 'Integration by Parts',
-            easeFactor: 2.5,
-            intervalDays: 1,
-            repetitions: 0,
-            lapses: 0,
-            nextReviewAt: nowIso,
-          },
-          {
-            id: `fc-${ts}-2`,
-            subjectId,
-            noteId,
-            cardType: 'basic',
-            front: 'Which kinematics equation solves for final velocity without needing time $t$?',
-            back: '$v^2 = v_0^2 + 2a\\Delta x$',
-            subtopic: 'Kinematics Equations',
-            easeFactor: 2.5,
-            intervalDays: 1,
-            repetitions: 0,
-            lapses: 0,
-            nextReviewAt: nowIso,
-          },
-        ],
       };
     },
   },
@@ -206,36 +175,6 @@ def bfs_shortest_path(graph, start, goal):
             ],
           },
         ],
-        flashcards: [
-          {
-            id: `fc-${ts}-1`,
-            subjectId,
-            noteId,
-            cardType: 'basic',
-            front: 'Why does BFS guarantee the shortest path in an unweighted graph?',
-            back: 'BFS explores all nodes at distance $k$ before visiting any node at distance $k+1$ using a FIFO queue.',
-            subtopic: 'BFS vs DFS',
-            easeFactor: 2.5,
-            intervalDays: 1,
-            repetitions: 0,
-            lapses: 0,
-            nextReviewAt: nowIso,
-          },
-          {
-            id: `fc-${ts}-2`,
-            subjectId,
-            noteId,
-            cardType: 'cloze',
-            front: 'Adjacency-list BFS and DFS both run in {{c1::$O(V + E)$}} time complexity.',
-            back: 'Each vertex is enqueued once and each edge is inspected at most twice.',
-            subtopic: 'Big-O Complexity',
-            easeFactor: 2.5,
-            intervalDays: 1,
-            repetitions: 0,
-            lapses: 0,
-            nextReviewAt: nowIso,
-          },
-        ],
       };
     },
   },
@@ -304,36 +243,6 @@ def bfs_shortest_path(graph, start, goal):
             ],
           },
         ],
-        flashcards: [
-          {
-            id: `fc-${ts}-1`,
-            subjectId,
-            noteId,
-            cardType: 'basic',
-            front: 'What is the final electron acceptor at the end of the Electron Transport Chain?',
-            back: 'Molecular oxygen ($O_2$), which combines with protons to form $H_2O$.',
-            subtopic: 'Electron Transport',
-            easeFactor: 2.5,
-            intervalDays: 1,
-            repetitions: 0,
-            lapses: 0,
-            nextReviewAt: nowIso,
-          },
-          {
-            id: `fc-${ts}-2`,
-            subjectId,
-            noteId,
-            cardType: 'cloze',
-            front: 'Glycolysis occurs in the {{c1::cytosol}} and yields a net gain of {{c1::2 ATP}} per glucose.',
-            back: 'Cytosol; 2 net ATP (4 made minus 2 invested).',
-            subtopic: 'Glycolysis & Krebs',
-            easeFactor: 2.5,
-            intervalDays: 1,
-            repetitions: 0,
-            lapses: 0,
-            nextReviewAt: nowIso,
-          },
-        ],
       };
     },
   },
@@ -396,22 +305,6 @@ def bfs_shortest_path(graph, start, goal):
                 checked: false,
               },
             ],
-          },
-        ],
-        flashcards: [
-          {
-            id: `fc-${ts}-1`,
-            subjectId,
-            noteId,
-            cardType: 'basic',
-            front: 'Name three geographic or economic advantages that helped Britain industrialize first.',
-            back: 'Abundant coal/iron near waterways, capital from Atlantic trade, and strong property/patent institutions.',
-            subtopic: 'Industrial Revolution',
-            easeFactor: 2.5,
-            intervalDays: 1,
-            repetitions: 0,
-            lapses: 0,
-            nextReviewAt: nowIso,
           },
         ],
       };
