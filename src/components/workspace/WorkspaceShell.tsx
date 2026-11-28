@@ -1690,10 +1690,10 @@ export function WorkspaceShell({
           <Suspense fallback={<ViewChunkFallback />}>
             <motion.div
               key={activeView}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.14, ease: 'easeOut' }}
-              className="flex-1 flex flex-col min-w-0 min-h-0 overflow-clip"
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              className="flex-1 flex flex-col min-w-0 min-h-0 overflow-clip will-change-transform"
             >
                 {activeView === 'editor' && (
                   <SmartNoteEditor

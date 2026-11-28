@@ -14,15 +14,16 @@ import type { SubjectStarterPack } from './data/starterPacks';
 import type { CenterViewMode } from './types/workspace';
 import { shouldSkipSplash } from './utils/workspaceHelpers';
 
-const StudentLandingPage = lazy(() =>
-  import('./components/StudentLandingPage').then((m) => ({ default: m.StudentLandingPage })),
-);
-const WorkspaceShell = lazy(() =>
-  import('./components/workspace/WorkspaceShell').then((m) => ({ default: m.WorkspaceShell })),
-);
-const AuthPortal = lazy(() =>
-  import('./components/AuthModal').then((m) => ({ default: m.AuthPortal })),
-);
+const loadStudentLandingPage = () =>
+  import('./components/StudentLandingPage').then((m) => ({ default: m.StudentLandingPage }));
+const loadWorkspaceShell = () =>
+  import('./components/workspace/WorkspaceShell').then((m) => ({ default: m.WorkspaceShell }));
+const loadAuthPortal = () =>
+  import('./components/AuthModal').then((m) => ({ default: m.AuthPortal }));
+
+const StudentLandingPage = lazy(loadStudentLandingPage);
+const WorkspaceShell = lazy(loadWorkspaceShell);
+const AuthPortal = lazy(loadAuthPortal);
 
 type AppRoute = 'landing' | 'login' | 'signup' | 'workspace';
 
@@ -50,6 +51,28 @@ function AppContent() {
     initialView?: CenterViewMode;
     starterPackId?: SubjectStarterPack['id'] | null;
   }>({});
+
+  // Warm adjacent route chunks on idle so navigating between Home, Auth, and Workspace is instant.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const warmChunks = () => {
+      void loadWorkspaceShell();
+      void loadAuthPortal();
+      void loadStudentLandingPage();
+    };
+    const ric = (window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    }).requestIdleCallback;
+    if (typeof ric === 'function') {
+      const id = ric(warmChunks, { timeout: 1800 });
+      return () => {
+        (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(id);
+      };
+    }
+    const timer = window.setTimeout(warmChunks, 900);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     if (!showBootSplash) return;
